@@ -1,0 +1,97 @@
+import { useEffect, useRef, useState } from "react";
+import { XMarkIcon } from "@heroicons/react/24/outline";
+
+export function Dialog({ title, close, children }) {
+  const ref = useRef();
+  useEffect(() => {
+    ref.current.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} onCancel={e => { e.preventDefault(); close?.(); }} aria-label={title}>
+      <div className="line">
+        <h2>{title}</h2>
+        <button aria-label="닫기" type="button" disabled={!close} onClick={close}>
+          <XMarkIcon />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
+export function Editor({ item, parts, save, close }) {
+  const [draft, set] = useState(item);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const note = item.kind === "notes";
+  function bind(key) {
+    return {
+      value: draft[key] || "",
+      onChange: (e) => set({ ...draft, [key]: e.target.value }),
+    };
+  }
+  return (
+    <Dialog
+      title={(note ? "메모" : "공부 기록") + (item.id ? " 수정" : " 작성")}
+      close={busy ? null : close}
+    >
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy || !draft.title?.trim() || !draft.text?.trim()) return;
+          setBusy(true);
+          setError("");
+          try {
+            await save({
+              ...draft,
+              ...(!note && { id: item.id || crypto.randomUUID(), date: Date.now() }),
+              title: draft.title.trim(),
+            });
+          } catch (err) {
+            setError(err.message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {item.sourceTitle && <small>{item.sourceTitle}</small>}
+        <input
+          disabled={busy}
+          required
+          aria-label="제목"
+          placeholder="제목"
+          {...bind("title")}
+        />
+        <select disabled={busy} aria-label="파트" {...bind("part")}>
+          {note && <option value="">미분류</option>}
+          {parts.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <textarea
+          disabled={busy}
+          required
+          aria-label="내용"
+          placeholder={
+            note
+              ? "기억할 내용을 적어보세요."
+              : "오늘 공부한 내용을 기록해 보세요."
+          }
+          {...bind("text")}
+        />
+        <small>{note ? (item.id && item.memoId == null
+          ? "저장하면 이 브라우저의 메모를 서버로 옮깁니다."
+          : "내 계정에 메모가 저장됩니다.") : "이 브라우저에 글이 저장됩니다."}</small>
+        {error && <p role="alert">{error}</p>}
+        <button
+          className="primary"
+          disabled={busy || !draft.title?.trim() || !draft.text?.trim()}
+        >
+          {busy ? "저장 중…" : "저장"}
+        </button>
+      </form>
+    </Dialog>
+  );
+}

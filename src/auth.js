@@ -1,0 +1,195 @@
+import { useState, useEffect } from "react";
+
+const fields = {
+  accessToken: "access_token", refreshToken: "refresh_token",
+  memberId: "member_id", name: "name", userId: "user_id", role: "role",
+};
+export const providers = { kakao: "카카오", naver: "네이버", google: "구글" };
+const pending = "jungs.study.oauth";
+const expired = "로그인이 만료되었습니다. 다시 로그인해 주세요.";
+function cookie(key) {
+  const entry = document.cookie.split("; ").find(s => s.startsWith(key + "="));
+  try { return entry ? decodeURIComponent(entry.slice(key.length + 1)) : ""; }
+  catch { return ""; }
+}
+function save(key, value, seconds = 3600) {
+  document.cookie = key + "=" + encodeURIComponent(value) +
+    "; Path=/; SameSite=Lax; Max-Age=" + seconds +
+    (window.location.protocol === "https:" ? "; Secure" : "");
+}
+function claims(token) {
+  try {
+    return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  } catch { return {}; }
+}
+async function post(path, data, headers = {}) {
+  const response = await fetch("/api/" + path, {
+    method: "POST", cache: "no-store",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(data),
+  });
+  if (!response.ok && response.status !== 401 && response.status !== 403)
+    throw Error("로그인 서버에 연결할 수 없습니다.");
+  if (response.ok) {
+    const json = await response.json();
+    if (json.error_code === 0) return json.result_data;
+  }
+  throw Error(path === "user/login" ? "아이디와 비밀번호를 확인해 주세요." : expired);
+}
+
+export const studyUrl = "https://jungs-auth.dev/jungs-study/";
+
+const redirect = new URL(studyUrl).pathname;
+function redirectRecord({ provider, time }) {
+  return JSON.stringify({ provider, redirect, expires: time + 600000 });
+}
+
+export function startSocial(provider, origin = window.location.origin) {
+  if (!Object.hasOwn(providers, provider)) throw Error("지원하지 않는 로그인 방식입니다.");
+  // Start on the callback origin so sessionStorage survives the OAuth round trip.
+  if (origin !== new URL(studyUrl).origin) return studyUrl + "#social=" + provider;
+  const request = { provider, time: Date.now() };
+  sessionStorage.setItem(pending, JSON.stringify(request));
+  // Shared with the main app's /idp/result when the server omits redirect.
+  sessionStorage.setItem("idp_redirect", redirectRecord(request));
+  save("studyOAuth", provider, 600);
+  const base = process.env.REACT_APP_AUTH_SERVER || "/api";
+  const params = new URLSearchParams({ redirectUri: studyUrl, redirect });
+  return base + "/oauth/" + provider + "?" + params.toString();
+}
+
+function clearSocialRequest() {
+  let request;
+  try { request = JSON.parse(sessionStorage.getItem(pending)); }
+  catch { request = null; }
+  sessionStorage.removeItem(pending);
+  if (request && sessionStorage.getItem("idp_redirect") === redirectRecord(request)) {
+    sessionStorage.removeItem("idp_redirect");
+  }
+  save("studyOAuth", "", 0);
+  return request;
+}
+
+async function socialResult(params) {
+  const request = clearSocialRequest();
+  const idpType = params.get("idp_type")?.toLowerCase();
+  const idp_token = params.get("idp_token");
+  if (!idp_token || !request || request.provider !== idpType ||
+      Date.now() - request.time > 600000 || !Object.hasOwn(providers, idpType))
+    throw Error("간편 로그인을 다시 시작해 주세요.");
+  const body = { idp_type: idpType, idp_token };
+  const linked = await post("oauth/check/idp/register", body);
+  if (linked !== true) throw Error("연결된 계정이 없습니다. 기존 계정으로 로그인해 주세요.");
+  return post("user/idp/login", body);
+}
+
+function makeSession(data) {
+  const token = data?.access_token;
+  const user = String(data?.member_id ?? "");
+  const { sub, exp } = claims(token);
+  const expires = Math.min(Date.now() + 3600000, exp == null ? Infinity : exp * 1000);
+  if (!token || !user || (sub != null && String(sub) !== user) || !(expires > Date.now()))
+    throw Error(expired);
+  return { token, user, expires, role: data.role };
+}
+function persist(data) {
+  const session = makeSession(data);
+  for (const [key, field] of Object.entries(fields)) save(key, data[field] ?? "");
+  return session;
+}
+function matches(session) {
+  return cookie("accessToken") === session.token && cookie("memberId") === session.user;
+}
+
+export function useAuth() {
+  const [session, setSession] = useState(null);
+  const [checking, setChecking] = useState(true);
+  const [error, setError] = useState("");
+  function logout() {
+    Object.keys(fields).forEach(key => save(key, "", 0));
+    clearSocialRequest();
+    setSession(null);
+    setError("");
+    try { localStorage.setItem("jungs.study.logout", String(Date.now())); } catch {}
+  }
+  async function login(user_id, user_pw) {
+    const data = await post("user/login", { user_id, user_pw });
+    setSession(persist(data));
+    setError("");
+  }
+  useEffect(() => {
+    let active = true;
+    async function restore() {
+      const params = new URLSearchParams(window.location.hash.slice(1) || window.location.search);
+      const provider = params.get("social");
+      if (Object.hasOwn(providers, provider) && window.location.origin === new URL(studyUrl).origin) {
+        window.history.replaceState(null, "", new URL(studyUrl).pathname);
+        window.location.replace(startSocial(provider));
+        return;
+      }
+      if (params.has("idp_token") || params.has("idp_type")) {
+        window.history.replaceState(null, "", new URL(studyUrl).pathname);
+        const data = await socialResult(params);
+        if (active) setSession(persist(data));
+        return;
+      }
+      const token = cookie("accessToken");
+      if (!token) return;
+      if (sessionStorage.getItem(pending)) clearSocialRequest();
+      const current = makeSession({ access_token: token, member_id: cookie("memberId"), role: cookie("role") });
+      const result = await post("token/verify", {}, { Authorization: "Bearer " + token });
+      if (result === false) throw Error(expired);
+      if (active && matches(current) && current.expires > Date.now()) setSession(current);
+    }
+    restore().catch(err => {
+      if (active) setError(err instanceof TypeError || err instanceof SyntaxError
+        ? "로그인 상태를 확인할 수 없습니다." : err.message);
+    }).finally(() => { if (active) setChecking(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    function end() {
+      if (active) {
+        active = false;
+        setSession(null);
+        setError(expired);
+      }
+    }
+    function check() {
+      if (!matches(session) || session.expires <= Date.now()) end();
+    }
+    const remaining = session.expires - Date.now();
+    const deadline = setTimeout(end, remaining);
+    const refresh = cookie("refreshToken");
+    const timer = refresh && setTimeout(async () => {
+      try {
+        if (!matches(session)) return end();
+        const data = await post("token/refresh", { member_id: session.user },
+          { "x-refresh-token": refresh });
+        if (!active || !matches(session) || session.expires <= Date.now()) return end();
+        const updated = Object.fromEntries(Object.entries(fields).map(([key, field]) =>
+          [field, data[field] ?? cookie(key)]));
+        updated.role = Object.hasOwn(data, "role") ? data.role : session.role;
+        if (!data.access_token || String(updated.member_id) !== session.user) return end();
+        setSession(persist(updated));
+      } catch { end(); }
+    }, remaining - Math.min(300000, remaining / 2));
+    window.addEventListener("storage", check);
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      clearTimeout(deadline);
+      window.removeEventListener("storage", check);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [session]);
+  return { login, logout, checking, error, isAdmin: session?.role === "ADMIN", token: session?.token, user: session?.user, name: cookie("name") || cookie("userId") };
+}

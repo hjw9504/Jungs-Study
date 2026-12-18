@@ -1,0 +1,631 @@
+import {requestMemo, toNote, useMemoList} from "./memos";
+import useStudyHistory, {home} from "./useStudyHistory";
+import Career from "./Career";
+import React, {useState} from "react";
+
+import {
+  BookOpenIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+  BookmarkIcon,
+  Bars3Icon,
+  Squares2X2Icon,
+  PencilSquareIcon,
+  ArrowLeftIcon,
+  ClockIcon,
+  CheckIcon,
+  XMarkIcon,
+  UserIcon,
+} from "@heroicons/react/24/outline";
+import {
+  tabs,
+  filters,
+  parts,
+  customPart,
+  matrix,
+  lessons,
+  sheet,
+  feed,
+  previews,
+} from "./library";
+import {Editor, Dialog} from "./Dialogs";
+import ThemeToggle, {initializeGuide} from "./ThemeToggle";
+import guide from "./guide.json";
+
+const empty = {items: [], folders: [], saved: [], done: []};
+export default function Study({auth}) {
+  if (new URLSearchParams(window.location.search).has("guide"))
+    return (
+      <iframe
+        title="기술면접 백과 원문"
+        className="guide"
+        srcDoc={guide}
+        onLoad={initializeGuide}
+      />
+    );
+  return <Dashboard auth={auth} />;
+}
+function Dashboard({auth}) {
+  const key = "jungs.study.member." + auth.user;
+  const [data, setData] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key)) || empty;
+    } catch {
+      return empty;
+    }
+  });
+  const visibleTabs = tabs.filter((t) => !t.adminOnly || auth.isAdmin);
+  const [modal, show] = useState(null);
+  const [drawer, toggle] = useState(false);
+  const {view, change, list, isCurrent} = useStudyHistory(show, toggle);
+  const {tab, filter, query, grid, limit, id} =
+    visibleTabs.some((t) => t.id === view.tab) ? view : home;
+  const notes = tab === "notes",
+    interview = tab === "interview";
+  const showMemos =
+    notes ||
+    Boolean(
+      id != null &&
+        Object.values(data.memoLinks || {}).some(
+          (link) => link.sourceId === id
+        )
+    );
+  const memos = useMemoList(auth.token, showMemos);
+  const folders = [...parts, ...data.folders.map(customPart)];
+  const noteFolders = [...folders, matrix];
+  for (const {category} of memos.rows) {
+    if (category && !noteFolders.some((p) => p.name === category))
+      noteFolders.push(
+        customPart({id: "category:" + category, name: category})
+      );
+  }
+  const categories = interview
+    ? [...parts, matrix]
+    : notes
+    ? noteFolders
+    : folders;
+  const partOf = (x) =>
+    noteFolders.find((p) => p.id === x.part) ||
+    customPart({id: "", name: "미분류"});
+  const remote = memos.rows.map((row) =>
+    toNote(row, noteFolders, data.memoLinks)
+  );
+  const personal = data.items.filter((x) => x.kind === tab);
+  const all = interview
+    ? [...lessons, sheet]
+    : notes
+    ? remote.concat(personal)
+    : personal.concat(feed);
+  const current = id == null ? null : all.find((item) => item.id === id);
+  const matches = (x, f) =>
+    f === "all" || (f === "saved" ? data.saved.includes(x.id) : x.part === f);
+  const results = all.filter(
+    (x) =>
+      matches(x, filter) &&
+      [
+        x.title,
+        x.text,
+        x.sourceTitle,
+        partOf(x).name,
+        ...(x.tags || []),
+        ...(previews[x.id] || []),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase())
+  );
+  const title = [...filters, ...categories].find((p) => p.id === filter)?.name;
+  function update(patch) {
+    const next = {...data, ...patch};
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      window.alert("저장 공간이나 브라우저 설정을 확인해 주세요.");
+      return false;
+    }
+    setData(next);
+    return true;
+  }
+  function flip(field, id) {
+    const ids = data[field];
+    update({
+      [field]: ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id],
+    });
+  }
+  function navigate(tab, filter = "all", id = null) {
+    change({...home, grid, tab, filter, id});
+  }
+  async function read(item, target = tab) {
+    if (item.memoId != null) {
+      show("pending");
+      try {
+        const row = await requestMemo(auth.token, "GET", item.memoId);
+        if (!isCurrent()) return;
+        toNote(row, noteFolders, data.memoLinks);
+        memos.refreshRow(row);
+      } catch (err) {
+        if (isCurrent()) {
+          window.alert(err.message);
+          memos.reload();
+        }
+        return;
+      } finally {
+        if (isCurrent()) show(null);
+      }
+    }
+    if (target === tab) change({id: item.id});
+    else navigate(target, "all", item.id);
+  }
+  async function save(item) {
+    if (item.kind === "notes") {
+      const category = noteFolders.find((p) => p.id === item.part)?.name;
+      const fields = {title: item.title, category, body: item.text};
+      const method = item.memoId == null ? "POST" : "PUT";
+      let row = await requestMemo(auth.token, method, item.memoId, fields);
+      if (method === "PUT" && row == null) row = {...fields, id: item.memoId};
+      const legacy = item.id && item.memoId == null;
+      const note = toNote(row, noteFolders, data.memoLinks);
+      if (legacy || (item.sourceId && !note.sourceId)) {
+        const links = {...data.memoLinks};
+        if (item.sourceId) {
+          links[note.id] = {
+            sourceId: item.sourceId,
+            sourceTitle: item.sourceTitle,
+          };
+          Object.assign(note, links[note.id]);
+        }
+        update({
+          memoLinks: links,
+          items: data.items.filter((x) => x.id !== item.id),
+          saved: data.saved.map((id) => (id === item.id ? note.id : id)),
+        });
+      }
+      memos.changed(item.memoId, row);
+      if (!isCurrent()) return;
+      show(null);
+      if (current?.kind === "notes") change({id: note.id}, false);
+      return;
+    }
+    if (!update({items: [item, ...data.items.filter((x) => x.id !== item.id)]}))
+      return;
+    show(null);
+    if (!current) navigate(item.kind);
+  }
+  async function remove() {
+    if (!window.confirm("삭제하시겠어요?")) return;
+    const server = current.memoId != null;
+    if (server) {
+      show("pending");
+      try {
+        await requestMemo(auth.token, "DELETE", current.memoId);
+        memos.changed(current.memoId);
+      } catch (err) {
+        if (isCurrent()) window.alert(err.message);
+        return;
+      } finally {
+        if (isCurrent()) show(null);
+      }
+    }
+    const links = {...data.memoLinks};
+    delete links[current.id];
+    const updated = update({
+      memoLinks: links,
+      items: data.items.filter((x) => x.id !== current.id),
+      saved: data.saved.filter((id) => id !== current.id),
+    });
+    if ((updated || server) && isCurrent()) list();
+  }
+  function write(source) {
+    show({
+      kind: notes || source ? "notes" : "blog",
+      part:
+        source?.part ||
+        categories.find((p) => p.id === filter)?.id ||
+        (notes ? "" : parts[0].id),
+      ...(source && {
+        sourceTitle: source.title,
+        sourceId: source.id,
+        title: source.title,
+      }),
+    });
+  }
+  function bookmark(x) {
+    const saved = data.saved.includes(x.id);
+    return (
+      <button
+        className={saved ? "bookmark active" : "bookmark"}
+        aria-label="북마크"
+        aria-pressed={saved}
+        onClick={() => flip("saved", x.id)}
+      >
+        <BookmarkIcon fill={saved ? "currentColor" : "none"} />
+      </button>
+    );
+  }
+  function category(p) {
+    return (
+      <button
+        key={p.id}
+        className={"tone" + p.color + (filter === p.id ? " on" : "")}
+        onClick={() => navigate(tab, p.id)}
+      >
+        <p.icon />
+        {p.id === "all" && notes ? "전체 메모" : p.name}
+        <small>{all.filter((x) => matches(x, p.id)).length}</small>
+      </button>
+    );
+  }
+  function card(x) {
+    const p = partOf(x);
+    const [heading, summary] = (!interview && previews[x.id]) || [
+      x.title,
+      x.text.replace(/^1단계.*?\) /, ""),
+    ];
+    return (
+      <div key={x.id} className={"entry tone" + p.color}>
+        <button className="story" onClick={() => read(x)}>
+          {!interview && !notes && (
+            <span className={"thumb tone" + p.color}>
+              <p.icon />
+            </span>
+          )}
+          <span className="summary">
+            <span className={"label tone" + p.color}>{p.name}</span>
+            {data.done.includes(x.id) && (
+              <small className="done">✓ 학습 완료</small>
+            )}
+            <strong>
+              {interview && x !== sheet && x.id + "  "}
+              {heading}
+            </strong>
+            <span className="desc">
+              {interview && x.tags.length ? x.tags.join("  ·  ") : summary}
+            </span>
+            {!interview && (
+              <small className="meta">
+                {x.date ? (
+                  new Date(x.date).toLocaleDateString("ko-KR")
+                ) : (
+                  <>
+                    <ClockIcon />
+                    {Math.ceil(x.text.length / 400)}분 읽기
+                  </>
+                )}
+                {x.tags?.slice(0, 2).map((tag) => (
+                  <span key={tag}>#{tag}</span>
+                ))}
+              </small>
+            )}
+          </span>
+        </button>
+        {bookmark(x)}
+      </div>
+    );
+  }
+  const original =
+    current &&
+    [...data.items, ...feed, ...lessons, sheet].find(
+      (x) => x.id === current.sourceId
+    );
+  const linked =
+    current &&
+    remote.concat(data.items).filter((x) => x.sourceId === current.id);
+  return (
+    <>
+      <header>
+        <div className="shell">
+          <button
+            className="mobile"
+            aria-label="파트 목록"
+            onClick={() => toggle(true)}
+          >
+            <Bars3Icon />
+          </button>
+          <button className="brand" onClick={() => navigate("blog")}>
+            <BookOpenIcon />
+            Jungs Tech
+          </button>
+          <nav>
+            {visibleTabs.map((t) => (
+              <button
+                key={t.id}
+                className={t.id === tab ? "selected" : ""}
+                onClick={() => navigate(t.id)}
+              >
+                <t.icon />
+                {t.name}
+              </button>
+            ))}
+          </nav>
+          <label className="search">
+            <MagnifyingGlassIcon />
+            <input
+              type="search"
+              aria-label="검색"
+              placeholder="검색어를 입력하세요"
+              value={query}
+              onChange={(e) => {
+                change(
+                  {query: e.target.value, limit: 8, id: null},
+                  id != null || !query
+                );
+              }}
+            />
+          </label>
+          <ThemeToggle />
+          <button className="login" onClick={() => show("account")}>
+            <UserIcon />
+            <span>{auth.name || "내 계정"}</span>
+          </button>
+        </div>
+      </header>
+      <div className="shell layout">
+        {drawer && (
+          <button
+            aria-label="메뉴 닫기"
+            className="veil"
+            onClick={() => toggle(false)}
+          />
+        )}
+        {tab === "jobs" || tab === "resume" ? (
+          <Career
+            key={tab}
+            stage={filter === "all" ? "전체" : filter}
+            onStage={(stage) => change({filter: stage === "전체" ? "all" : stage})}
+            token={auth.token}
+            {...{tab, data, update, drawer, toggle, query, navigate}}
+          />
+        ) : (
+          <>
+            <aside className={drawer ? "open" : ""}>
+              <div className="mobile">
+                <button
+                  className="mobile"
+                  aria-label="닫기"
+                  onClick={() => toggle(false)}
+                >
+                  <XMarkIcon />
+                </button>
+              </div>
+              <div className="line">라이브러리</div>
+              {filters.map(category)}
+              <hr />
+
+              <div className="line">
+                공부 파트
+                {!interview && (
+                  <button
+                    aria-label="파트 추가"
+                    title="파트 추가"
+                    onClick={() => show("part")}
+                  >
+                    <PlusIcon />
+                  </button>
+                )}
+              </div>
+              {categories.map(category)}
+            </aside>
+            <main>
+              {showMemos &&
+                (memos.loading ? (
+                  <p role="status">메모를 불러오는 중…</p>
+                ) : (
+                  memos.error && (
+                    <p role="alert">
+                      {memos.error}{" "}
+                      <button onClick={memos.reload}>다시 시도</button>
+                    </p>
+                  )
+                ))}
+              {current ? (
+                <article className="reader">
+                  <div className="line">
+                    <button onClick={list}>
+                      <ArrowLeftIcon />
+                      목록으로
+                    </button>
+                    {bookmark(current)}
+                  </div>
+                  <span className={"label tone" + partOf(current).color}>
+                    {partOf(current).name}
+                  </span>
+                  <h1>{current.title}</h1>
+                  <div className="actions">
+                    {current.kind !== "notes" && (
+                      <button
+                        className="primary"
+                        onClick={() => write(current)}
+                      >
+                        <PencilSquareIcon />
+                        메모 작성
+                      </button>
+                    )}
+                    {!current.kind && current.id !== "matrix" && (
+                      <button
+                        aria-pressed={data.done.includes(current.id)}
+                        onClick={() => flip("done", current.id)}
+                      >
+                        <CheckIcon />
+                        {data.done.includes(current.id)
+                          ? "학습 완료 취소"
+                          : "학습 완료"}
+                      </button>
+                    )}
+                    {current.kind && (
+                      <>
+                        <button onClick={() => show(current)}>수정</button>
+                        <button onClick={remove}>삭제</button>
+                      </>
+                    )}
+                  </div>
+                  {original && (
+                    <button
+                      className="link"
+                      onClick={() => {
+                        navigate(
+                          original.kind ||
+                            (feed.includes(original) ? "blog" : "interview"),
+                          "all", original.id
+                        );
+                      }}
+                    >
+                      관련 글 · {original.title}
+                    </button>
+                  )}
+                  {linked.map((x) => (
+                    <button
+                      key={x.id}
+                      className="link"
+                      onClick={() => {
+                        read(x, "notes");
+                      }}
+                    >
+                      메모 · {x.title}
+                    </button>
+                  ))}
+                  {current.kind ? (
+                    <p className="plain">{current.text}</p>
+                  ) : (
+                    <div dangerouslySetInnerHTML={{__html: current.html}} />
+                  )}
+                </article>
+              ) : (
+                <>
+                  <div className="hero">
+                    <div>
+                      <span>
+                        {interview
+                          ? "INTERVIEW GUIDE"
+                          : notes
+                          ? "MY NOTES"
+                          : "STUDY BLOG"}
+                      </span>
+                      <h1>
+                        {interview
+                          ? "백엔드 기술면접 백과"
+                          : notes
+                          ? "내 메모"
+                          : "오늘의 공부 기록"}
+                      </h1>
+                      <p>
+                        {interview
+                          ? "총 27개 주제 중 " +
+                            data.done.length +
+                            "개 학습 완료"
+                          : notes
+                          ? "공부하며 떠오른 생각을 가볍게 적어보세요."
+                          : "하루하루 배운 내용을 차곡차곡 쌓아가는 공간입니다."}
+                      </p>
+                    </div>
+                    <img src="./desk.svg" alt="" />
+                  </div>
+                  <div className="line heading">
+                    <h2>
+                      {query
+                        ? "검색 결과"
+                        : filter === "all" && notes
+                        ? "전체 메모"
+                        : title}{" "}
+                      <em>{results.length}</em>
+                    </h2>
+                    <button
+                      aria-label="목록 보기"
+                      aria-pressed={!grid}
+                      onClick={() => change({grid: false}, false)}
+                    >
+                      <Bars3Icon />
+                    </button>
+                    <button
+                      aria-label="격자 보기"
+                      aria-pressed={grid}
+                      onClick={() => change({grid: true}, false)}
+                    >
+                      <Squares2X2Icon />
+                    </button>
+                    {interview ? (
+                      <a
+                        className="primary"
+                        href="?guide=1"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        v3 원문
+                      </a>
+                    ) : (
+                      <button className="primary" onClick={() => write()}>
+                        <PencilSquareIcon />
+                        {notes ? "메모 작성" : "글쓰기"}
+                      </button>
+                    )}
+                  </div>
+                  <div className={grid ? "grid" : "list"}>
+                    {results.slice(0, limit).map(card)}
+                  </div>
+                  {!results.length &&
+                    !(notes && (memos.error || memos.loading)) && (
+                      <p className="empty">
+                        {query
+                          ? "검색 결과가 없습니다."
+                          : filter === "saved"
+                          ? "북마크한 항목이 없습니다."
+                          : notes
+                          ? "첫 메모를 작성해 보세요."
+                          : "이 파트에 첫 글을 작성해 보세요."}
+                      </p>
+                    )}
+                  {results.length > limit && (
+                    <button className="more" onClick={() => change({limit: limit + 8}, false)}>
+                      더 보기 <PlusIcon />
+                    </button>
+                  )}
+                </>
+              )}
+            </main>
+          </>
+        )}
+      </div>
+      {modal === "pending" && <Dialog title="메모 처리 중…" />}
+      {modal === "account" && (
+        <Dialog title={auth.name || "내 계정"} close={() => show(null)}>
+          <button className="primary" onClick={auth.logout}>
+            로그아웃
+          </button>
+        </Dialog>
+      )}
+      {modal === "part" && (
+        <Dialog title="공부 파트 추가" close={() => show(null)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = e.target.elements.folder.value.trim();
+              if (!name || categories.some((p) => p.name === name))
+                return window.alert("새 파트 이름을 입력해 주세요.");
+              const id = crypto.randomUUID();
+              if (update({folders: [...data.folders, {id, name}]})) {
+                navigate(tab, id);
+                show(null);
+              }
+            }}
+          >
+            <input
+              name="folder"
+              aria-label="파트 이름"
+              placeholder="파트 이름"
+              required
+              maxLength={30}
+            />
+            <button className="primary">추가</button>
+          </form>
+        </Dialog>
+      )}
+      {modal?.kind && (
+        <Editor
+          item={modal}
+          parts={modal.kind === "notes" ? noteFolders : folders}
+          save={save}
+          close={() => show(null)}
+        />
+      )}
+    </>
+  );
+}
