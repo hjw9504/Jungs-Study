@@ -1,0 +1,22 @@
+import {lazy, Suspense} from "react";
+import {useAuth} from "../features/auth/auth";
+import Login from "../features/auth/Login";
+import "../styles/style.css";
+
+const Study = lazy(() => import("../features/study/Study"));
+
+export default function App() {
+  const auth = useAuth();
+  const loading = (
+    <div className="signin" role="status">
+      로그인 상태 확인 중…
+    </div>
+  );
+  if (auth.checking) return loading;
+  if (!auth.user) return <Login login={auth.login} message={auth.error} />;
+  return (
+    <Suspense fallback={loading}>
+      <Study key={auth.user} auth={auth} />
+    </Suspense>
+  );
+}

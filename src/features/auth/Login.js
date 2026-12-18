@@ -1,28 +1,9 @@
-import {lazy, Suspense, useState} from "react";
+import {useState} from "react";
 import {BookOpenIcon} from "@heroicons/react/24/outline";
-import {useAuth, providers, startSocial} from "./auth";
-import ThemeToggle from "./ThemeToggle";
-import "./style.css";
+import {providers, startSocial} from "./auth";
+import ThemeToggle from "../../components/ThemeToggle";
 
-const Study = lazy(() => import("./Study"));
-
-export default function App() {
-  const auth = useAuth();
-  const loading = (
-    <div className="signin" role="status">
-      로그인 상태 확인 중…
-    </div>
-  );
-  if (auth.checking) return loading;
-  if (!auth.user) return <Login login={auth.login} message={auth.error} />;
-  return (
-    <Suspense fallback={loading}>
-      <Study key={auth.user} auth={auth} />
-    </Suspense>
-  );
-}
-
-function Login({login, message}) {
+export default function Login({login, message}) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(e) {

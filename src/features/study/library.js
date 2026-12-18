@@ -16,7 +16,7 @@ import {
   PencilSquareIcon,
   AcademicCapIcon, BriefcaseIcon, DocumentTextIcon,
 } from "@heroicons/react/24/outline";
-import topics from "./interview.json";
+import topics from "./data/interview.json";
 
 export const tabs = [
   { id: "blog", name: "공부 기록", icon: BookOpenIcon },

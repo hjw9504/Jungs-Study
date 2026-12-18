@@ -1,8 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { act, Simulate } from "react-dom/test-utils";
 import App from "./App";
-import { startSocial } from "./auth";
-import { lessons, parts, sheet } from "./library";
+import { startSocial } from "../features/auth/auth";
+import { lessons, parts, sheet } from "../features/study/library";
 let root;
 const el = (s) => document.querySelector(s);
 const click = (s) =>

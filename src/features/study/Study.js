@@ -1,6 +1,6 @@
-import {requestMemo, toNote, useMemoList} from "./memos";
+import {requestMemo, toNote, useMemoList} from "../memos/memos";
 import useStudyHistory, {home} from "./useStudyHistory";
-import Career from "./Career";
+import Career from "../career/Career";
 import React, {useState} from "react";
 
 import {
@@ -28,9 +28,10 @@ import {
   feed,
   previews,
 } from "./library";
-import {Editor, Dialog} from "./Dialogs";
-import ThemeToggle, {initializeGuide} from "./ThemeToggle";
-import guide from "./guide.json";
+import {Editor} from "./Editor";
+import {Dialog} from "../../components/Dialog";
+import ThemeToggle, {initializeGuide} from "../../components/ThemeToggle";
+import guide from "./data/guide.json";
 
 const empty = {items: [], folders: [], saved: [], done: []};
 export default function Study({auth}) {

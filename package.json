@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start": "react-scripts start",
+    "start": "node scripts/react.cjs start",
     "dev": "npm start",
-    "build": "react-scripts build",
-    "test": "react-scripts test --watchAll=false --runInBand",
+    "build": "node scripts/react.cjs build",
+    "test": "node scripts/react.cjs test --watchAll=false --runInBand",
     "deploy": "bash deploy/deploy.sh"
   },
   "dependencies": {

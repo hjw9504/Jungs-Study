@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PlusIcon, XMarkIcon, FolderIcon } from "@heroicons/react/24/outline";
 import { requestCareer, useCareers } from "./careers";
-import { Dialog } from "./Dialogs";
+import { Dialog } from "../../components/Dialog";
 
 export default function Career({
   token,
