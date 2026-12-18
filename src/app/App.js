@@ -16,7 +16,7 @@ export default function App() {
     </div>
   );
   if (auth.checking) return loading;
-  if (!auth.user) return <Login login={auth.login} message={auth.error} />;
+  if (!auth.user) return <Login login={auth.login} message={auth.error} needsEmailVerify={auth.needsEmailVerify} verifyAdminCode={auth.verifyAdminCode} cancelAdminVerify={auth.cancelAdminVerify} />;
   return (
     <Suspense fallback={loading}>
       <Study key={auth.user} auth={auth} />

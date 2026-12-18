@@ -2,16 +2,19 @@ import {useState} from "react";
 import {providers, startSocial} from "./auth";
 import ThemeToggle, {useTheme} from "../../components/ThemeToggle";
 
-export default function Login({login, message}) {
+export default function Login({login, message, needsEmailVerify, verifyAdminCode, cancelAdminVerify}) {
   const theme = useTheme();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
     const fields = new FormData(e.currentTarget);
     try {
       await login(fields.get("id").trim(), fields.get("password"));
+      setError("");
+      setBusy(false);
     } catch (err) {
       setError(
         err instanceof TypeError || err instanceof SyntaxError
@@ -21,6 +24,64 @@ export default function Login({login, message}) {
       setBusy(false);
     }
   }
+
+  async function submitVerify(e) {
+    e.preventDefault();
+    setBusy(true);
+    const fields = new FormData(e.currentTarget);
+    try {
+      await verifyAdminCode(fields.get("code").trim());
+    } catch (err) {
+      setError(
+        err instanceof TypeError || err instanceof SyntaxError
+          ? "인증 서버 연결을 확인해 주세요."
+          : err.message
+      );
+      setBusy(false);
+    }
+  }
+
+  function handleCancel() {
+    setError("");
+    setBusy(false);
+    cancelAdminVerify();
+  }
+
+  if (needsEmailVerify) {
+    return (
+      <main className="signin">
+        <ThemeToggle {...theme} />
+        <section aria-label="이메일 인증">
+          <h1><img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />Jungs Tech</h1>
+          <p>관리자 2차 인증</p>
+          <form onSubmit={submitVerify} autoComplete="off">
+            <input type="password" style={{display:"none"}} tabIndex={-1} aria-hidden="true" readOnly />
+            <p style={{fontSize: "0.9rem", color: "var(--text-secondary, #888)", marginBottom: "0.5rem"}}>
+              hjw9504@naver.com으로 인증 코드를 발송했습니다.
+            </p>
+            <label>
+              인증 코드
+              <input
+                required
+                name="code"
+                autoComplete="off"
+                placeholder="인증 코드 입력"
+                autoFocus
+              />
+            </label>
+            {(error || message) && <p role="alert">{error || message}</p>}
+            <button className="primary" disabled={busy}>
+              {busy ? "확인 중…" : "인증 확인"}
+            </button>
+            <button type="button" disabled={busy} onClick={handleCancel}>
+              취소
+            </button>
+          </form>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="signin">
       <ThemeToggle {...theme} />

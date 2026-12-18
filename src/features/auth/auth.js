@@ -22,6 +22,11 @@ function claims(token) {
     return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
   } catch { return {}; }
 }
+const postErrors = {
+  "user/login": "아이디와 비밀번호를 확인해 주세요.",
+  "email/auth/code": "인증 코드 발송에 실패했습니다. 다시 시도해 주세요.",
+  "email/verify/code": "인증 코드가 올바르지 않습니다.",
+};
 async function post(path, data, headers = {}) {
   const response = await fetch("/api/" + path, {
     method: "POST", cache: "no-store",
@@ -34,7 +39,7 @@ async function post(path, data, headers = {}) {
     const json = await response.json();
     if (json.error_code === 0) return json.result_data;
   }
-  throw Error(path === "user/login" ? "아이디와 비밀번호를 확인해 주세요." : expired);
+  throw Error(postErrors[path] ?? expired);
 }
 
 export const studyUrl = "https://jungs-auth.dev/jungs-study/";
@@ -105,16 +110,35 @@ export function useAuth() {
   const [session, setSession] = useState(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
+  const [pendingAdmin, setPendingAdmin] = useState(null);
   function logout() {
     Object.keys(fields).forEach(key => save(key, "", 0));
     clearSocialRequest();
     setSession(null);
+    setPendingAdmin(null);
     setError("");
     try { localStorage.setItem("jungs.study.logout", String(Date.now())); } catch {}
   }
   async function login(user_id, user_pw) {
     const data = await post("user/login", { user_id, user_pw });
+    if (data.role === "ADMIN") {
+      const verifyData = await post("email/auth/code", { email: "hjw9504@naver.com" }, { Authorization: "Bearer " + data.access_token });
+      setPendingAdmin({ ...data, email_verify_token: verifyData?.email_verify_token });
+      setError("");
+      return;
+    }
     setSession(persist(data));
+    setError("");
+  }
+  async function verifyAdminCode(code) {
+    if (!pendingAdmin) throw Error("인증 요청이 없습니다.");
+    await post("email/verify/code", { email: "hjw9504@naver.com", email_verify_token: pendingAdmin.email_verify_token, auth_code: code }, { Authorization: "Bearer " + pendingAdmin.access_token });
+    setSession(persist(pendingAdmin));
+    setPendingAdmin(null);
+    setError("");
+  }
+  function cancelAdminVerify() {
+    setPendingAdmin(null);
     setError("");
   }
   useEffect(() => {
@@ -191,5 +215,5 @@ export function useAuth() {
       document.removeEventListener("visibilitychange", check);
     };
   }, [session]);
-  return { login, logout, checking, error, isAdmin: session?.role === "ADMIN", token: session?.token, user: session?.user, name: cookie("name") || cookie("userId") };
+  return { login, logout, checking, error, isAdmin: session?.role === "ADMIN", token: session?.token, user: session?.user, name: cookie("name") || cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
 }
