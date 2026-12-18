@@ -14,7 +14,7 @@ server=linuxuser@64.176.241.143
 
 PUBLIC_URL=. npm run build
 COPYFILE_DISABLE=1 tar --no-xattrs -cvf build.tar ./build
-url="https://jungs-auth.dev/${target##*/}/"
+url="https://jungs-auth.dev/"
 scp -i "$key" build.tar "$server:jungs-study-build.tar"
 ssh -i "$key" "$server" "bash -s -- '$target'" <<'REMOTE'
 set -euo pipefail

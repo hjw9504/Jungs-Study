@@ -42,7 +42,7 @@ async function post(path, data, headers = {}) {
   throw Error(postErrors[path] ?? expired);
 }
 
-export const studyUrl = "https://jungs-auth.dev/jungs-study/";
+export const studyUrl = "https://jungs-auth.dev/";
 
 const redirect = new URL(studyUrl).pathname;
 function redirectRecord({ provider, time }) {

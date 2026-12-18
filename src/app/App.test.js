@@ -224,17 +224,17 @@ test("expired session hides the dashboard", async () => {
 });
 
 test.each(["kakao", "naver", "google"])("linked %s login", async provider => {
-  const app = "https://jungs-auth.dev/jungs-study/";
+  const app = "https://jungs-auth.dev/";
   expect(startSocial(provider, "http://64.176.241.143")).toBe(app + "#social=" + provider);
   const url = startSocial(provider, "https://jungs-auth.dev");
   const redirectUri = new URL(url, app).searchParams.get("redirectUri");
   expect(redirectUri).toBe(app);
-  expect(new URL(url, app).searchParams.get("redirect")).toBe("/jungs-study/");
+  expect(new URL(url, app).searchParams.get("redirect")).toBe("/");
   const saved = JSON.parse(sessionStorage.getItem("idp_redirect"));
-  expect(saved).toMatchObject({ provider, redirect: "/jungs-study/" });
+  expect(saved).toMatchObject({ provider, redirect: "/" });
   expect(saved.expires).toBeGreaterThan(Date.now());
   expect(url).toContain("/oauth/" + provider + "?redirectUri=");
-  window.history.replaceState(null, "", "/jungs-study/#idp_token=test&idp_type=" + provider + "&redirect=/jungs-study");
+  window.history.replaceState(null, "", "/#idp_token=test&idp_type=" + provider + "&redirect=/");
   fetch.mockResolvedValueOnce(response(true))
     .mockResolvedValueOnce(response({ access_token: "example", member_id: 22 }));
   await mount();
@@ -243,7 +243,7 @@ test.each(["kakao", "naver", "google"])("linked %s login", async provider => {
   ]);
   for (const [, request] of fetch.mock.calls)
     expect(JSON.parse(request.body)).toEqual({ idp_type: provider, idp_token: "test" });
-  expect(window.location.pathname).toBe("/jungs-study/");
+  expect(window.location.pathname).toBe("/");
   expect(sessionStorage.getItem("idp_redirect")).toBeNull();
   expect(window.location.hash + window.location.search).toBe("");
   expect(el(".story")).toBeTruthy();
