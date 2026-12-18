@@ -1,9 +1,9 @@
 import {useState} from "react";
-import {BookOpenIcon} from "@heroicons/react/24/outline";
 import {providers, startSocial} from "./auth";
-import ThemeToggle from "../../components/ThemeToggle";
+import ThemeToggle, {useTheme} from "../../components/ThemeToggle";
 
 export default function Login({login, message}) {
+  const theme = useTheme();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(e) {
@@ -23,11 +23,10 @@ export default function Login({login, message}) {
   }
   return (
     <main className="signin">
-      <ThemeToggle />
+      <ThemeToggle {...theme} />
       <section aria-label="로그인">
-        <BookOpenIcon />
-        <h1>Jungs Tech</h1>
-        <p>Jungs 기술 블로그</p>
+        <h1><img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />Jungs Tech</h1>
+        <p>백엔드 개발 노트와 기술면접 백과</p>
         <form onSubmit={submit}>
           <label>
             아이디

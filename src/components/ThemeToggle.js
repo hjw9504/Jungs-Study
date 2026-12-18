@@ -7,14 +7,13 @@ const media = window.matchMedia?.("(prefers-color-scheme: dark)");
 function readTheme() {
   try {
     const saved = localStorage.getItem(key);
-    if (saved === "dark" || saved === "light") return saved;
+    if (["dark", "light", "sepia"].includes(saved)) return saved;
   } catch {}
   return media?.matches ? "dark" : "light";
 }
 
-export default function ThemeToggle() {
+export function useTheme() {
   const [theme, setTheme] = useState(readTheme);
-  const dark = theme === "dark";
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
@@ -30,25 +29,38 @@ export default function ThemeToggle() {
       media?.removeEventListener?.("change", sync);
     };
   }, []);
-  function toggle() {
-    const next = dark ? "light" : "dark";
+  function chooseTheme(next) {
     setTheme(next);
     try { localStorage.setItem(key, next); } catch {}
   }
+  return {theme, chooseTheme};
+}
+
+export default function ThemeToggle({theme, chooseTheme}) {
+  const dark = theme === "dark";
   return (
     <button type="button" className="theme-toggle" aria-label="다크 모드"
       aria-pressed={dark} title={dark ? "라이트 모드로 전환" : "다크 모드로 전환"}
-      onClick={toggle}>
+      onClick={() => chooseTheme(dark ? "light" : "dark")}>
       {dark ? <SunIcon /> : <MoonIcon />}
     </button>
   );
 }
 
-export function initializeGuide(event) {
-  const toggle = event.currentTarget.contentDocument?.getElementById("theme-toggle");
+export function initializeGuide(event, size) {
+  const guide = event.currentTarget.contentDocument;
+  const toggle = guide?.getElementById("theme-toggle");
   if (!toggle) return;
-  toggle.checked = readTheme() === "light";
+  const style = guide.createElement("link");
+  style.rel = "stylesheet";
+  style.href = process.env.PUBLIC_URL + "/guide-reading.css";
+  guide.head.appendChild(style);
+  guide.documentElement.style.setProperty("--reading", size / 16 + "rem");
+  const theme = readTheme();
+  toggle.checked = theme !== "dark";
+  guide.documentElement.dataset.theme = theme;
   toggle.onchange = () => {
+    guide.documentElement.dataset.theme = toggle.checked ? "light" : "dark";
     try { localStorage.setItem(key, toggle.checked ? "light" : "dark"); } catch {}
   };
 }

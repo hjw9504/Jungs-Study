@@ -45,7 +45,7 @@ export default function useStudyHistory(show, toggle) {
     }
   }, [view]);
 
-  function change(patch, push = true) {
+  function change(patch, {push = true, preserveScroll = false} = {}) {
     const i = index.current;
     const entry = entries.current[i];
     const next = {...entry.view, ...patch};
@@ -54,9 +54,10 @@ export default function useStudyHistory(show, toggle) {
     if (push) {
       entry.y = window.scrollY;
       window.history.pushState({session, index: i + 1}, "");
-      entries.current.splice(i + 1, Infinity, {view: next, y: 0});
+      const y = preserveScroll ? entry.y : 0;
+      entries.current.splice(i + 1, Infinity, {view: next, y});
       index.current++;
-      pendingScroll.current = 0;
+      pendingScroll.current = preserveScroll ? null : 0;
     } else {
       entry.view = next;
     }
@@ -69,7 +70,7 @@ export default function useStudyHistory(show, toggle) {
       window.history.back();
     } else {
       pendingScroll.current = 0;
-      change({id: null}, false);
+      change({id: null}, {push: false});
     }
   }
   const at = traversal.current;

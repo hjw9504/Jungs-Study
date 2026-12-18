@@ -23,6 +23,7 @@ const mount = async () => {
 };
 beforeEach(() => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
+  window.scrollY = 0;
   window.scrollTo = jest.fn();
   window.HTMLElement.prototype.showModal = function () {
     this.open = true;
@@ -51,14 +52,17 @@ afterEach(() => {
   jest.useRealTimers();
   delete global.fetch;
 });
-test("v3 chapters, study completion and bookmark", async () => {
+test("v5 chapters, study completion and bookmark", async () => {
   await signedIn();
-  expect(lessons).toHaveLength(27);
+  expect(lessons).toHaveLength(72);
+  expect(new Set(lessons.map(x => x.id)).size).toBe(72);
+  expect(parts).toHaveLength(15);
   expect(new Set(lessons.map((x) => x.part))).toEqual(
     new Set(parts.map((x) => x.id))
   );
   expect(sheet.html.match(/class="cheat-card"/g)).toHaveLength(11);
   click("nav button:nth-child(2)");
+  expect(el(".hero").textContent).toContain("총 72개 주제");
   click(".bookmark");
   click(".story");
   expect(el(".stage-basic")).toBeTruthy();
@@ -81,7 +85,7 @@ test("personal article and linked note survive remount", async () => {
     }
     return response(rows);
   });
-  await signedIn();
+  await signedIn("ADMIN");
   click(".heading .primary");
   input("dialog input", "테스트 글");
   input("textarea", "기록 본문");
@@ -125,7 +129,7 @@ test("login request and logout", async () => {
 });
 
 test("custom study part, search and grid", async () => {
-  await signedIn();
+  await signedIn("ADMIN");
   click('[aria-label="파트 추가"]');
   input("dialog input", "리액트");
   click("dialog .primary");
@@ -189,7 +193,8 @@ test("anonymous guide access offers sign-in only", async () => {
   await mount();
   expect(el("iframe")).toBeNull();
   expect(el("nav")).toBeNull();
-  expect(document.querySelectorAll(".providers button")).toHaveLength(3);
+  expect(Array.from(document.querySelectorAll(".providers button"), button => button.textContent))
+    .toEqual(["카카오로 로그인", "네이버로 로그인", "구글로 로그인"]);
   expect(document.body.textContent).not.toContain("회원가입");
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -197,7 +202,7 @@ test("anonymous guide access offers sign-in only", async () => {
 test("verified sessions can read the guide", async () => {
   window.history.replaceState(null, "", "/?guide=1");
   await signedIn();
-  expect(el("iframe").srcdoc).toContain("통합 백과");
+  expect(el("iframe").srcdoc).toContain("기술 검토판 V5");
 });
 
 test("cookies alone cannot open the dashboard", async () => {
@@ -431,12 +436,13 @@ test('legacy job preserves resume link across failed and successful uploads', as
   expect(el('.record').textContent).toContain('연결 공고 · 개발자')
 })
 
-test.each(["ADMIN", "USER", "admin", undefined])("career menus after login with role %s", async role => {
+test.each(["ADMIN", "USER", "admin", undefined])("writing and career menus after login with role %s", async role => {
   fetch.mockResolvedValueOnce(response({ access_token: "example", member_id: 22, role }));
   await mount();
   input("[name=id]", "study");
   input("[name=password]", "test");
   await act(async () => { Simulate.submit(el("form")); });
+  expect(el(".heading").textContent.includes("글쓰기")).toBe(role === "ADMIN");
   for (const title of ["채용 공고", "이력서 준비"]) {
     expect(el("nav").textContent.includes(title)).toBe(role === "ADMIN");
   }
@@ -488,6 +494,18 @@ test("back and forward restore the tab, search, list layout and detail", async (
   expect(el(".reader h1").textContent).toBe(lessons[0].title);
 });
 
+test("sidebar filters keep the scroll position while opening a post starts at the top", async () => {
+  await signedIn();
+  window.scrollY = 320;
+  click("aside .tone0:not(.on)");
+  expect(window.scrollTo).not.toHaveBeenCalled();
+  click(".story");
+  expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+  window.scrollY = 0;
+  await traverse();
+  expect(window.scrollTo).toHaveBeenLastCalledWith(0, 320);
+});
+
 test("back restores category and skips duplicate selections", async () => {
   await signedIn();
   click("nav button:nth-child(2)");
@@ -505,7 +523,10 @@ test("back restores career filters and previous tabs", async () => {
   mockCareerServer([{id:41, title:"개발자", status:"지원 완료"}]);
   await signedIn("ADMIN");
   await clickAsync("nav button:nth-child(3)");
+  window.scrollTo.mockClear();
+  window.scrollY = 180;
   click("aside button:nth-of-type(2)");
+  expect(window.scrollTo).not.toHaveBeenCalled();
   expect(el(".record")).toBeNull();
   await clickAsync("nav button:nth-child(4)");
   await traverse();
@@ -551,4 +572,47 @@ test("going back restores scroll and branching discards forward entries", async 
   await traverse();
   await traverse(() => window.history.forward());
   expect(el("nav .selected").textContent).toBe("기술면접 백과");
+});
+
+test("non-admins can read existing posts and write notes without editing posts", async () => {
+  localStorage.setItem("jungs.study.member.22", JSON.stringify({
+    items: [{id: "post", kind: "blog", title: "기존 글", text: "본문", part: "sec-cs"}],
+    folders: [], saved: [], done: [],
+  }));
+  await signedIn("USER");
+  click(".story");
+  expect(el(".reader h1").textContent).toBe("기존 글");
+  expect(el(".actions").textContent).toBe("메모 작성");
+  click(".actions .primary");
+  expect(el("dialog").textContent).toContain("메모 작성");
+});
+
+test("refresh losing ADMIN closes the post editor", async () => {
+  jest.useFakeTimers();
+  document.cookie = "refreshToken=test; Path=/";
+  await signedIn("ADMIN");
+  click(".heading .primary");
+  expect(el("dialog")).toBeTruthy();
+  fetch.mockResolvedValueOnce(response({access_token: "renewed", role: "USER"}));
+  await act(async () => { jest.advanceTimersByTime(3300000); });
+  expect(el("dialog")).toBeNull();
+  expect(el(".heading").textContent).not.toContain("글쓰기");
+});
+
+test("reader controls persist size and theme, and focus is temporary", async () => {
+  await signedIn();
+  click(".story");
+  click('[aria-label="읽기 설정"]');
+  expect(el("output").textContent).toBe("18px");
+  click('[aria-label="글자 크게"]');
+  click('[aria-label="화면 색상"] button:nth-child(2)');
+  expect(document.documentElement.dataset.theme).toBe("sepia");
+  click(".reading-tools .line [aria-pressed]:not(.bookmark)");
+  expect(el(".reader.focused")).toBeTruthy();
+  await traverse();
+  expect(el(".reader")).toBeNull();
+  click(".story");
+  expect(el(".reader.focused")).toBeNull();
+  expect(el("output").textContent).toBe("19px");
+  expect(localStorage.getItem("jungs.study.theme")).toBe("sepia");
 });

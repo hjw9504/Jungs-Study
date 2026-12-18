@@ -1,0 +1,42 @@
+/* The reference HTML runs in its own document and has its own theme switch. */
+:root {
+  --bg: #19212b;
+  --surface: #222d39;
+  --surface-2: #2a3644;
+  --text: #d3dbe4;
+  --text-muted: #b0bdcc;
+  --basic-fg: #91d1be;
+  --mid-fg: #9abfea;
+  --adv-fg: #f1a8b3;
+}
+#theme-toggle:checked ~ .page-wrap,
+#theme-toggle:checked ~ .bottom-nav {
+  --bg: #f8f9f8;
+  --surface: #fff;
+  --surface-2: #eff3f6;
+  --text: #303c49;
+  --text-muted: #536274;
+  --basic-fg: #266b60;
+  --mid-fg: #365f95;
+  --adv-fg: #984050;
+}
+.topic-body {
+  font-size: var(--reading, 1.125rem);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.topic-title { font-size: 1.125rem; line-height: 1.5; }
+.search-input, .note, .qna-box, .cheat-diff, .cheat-rule {
+  font-size: 1rem;
+  line-height: 1.75;
+}
+.hero p, .review-panel, .cheat-vs, pre.code, pre.diagram { font-size: .9375rem; }
+.stage-badge, .tag, .code-pill, .hero-tag, .progress-top, .domain-badge,
+.cheat-area, .lab-box small, .ref-line, .nav-pill, .stage-btn { font-size: .875rem; }
+:root[data-theme="sepia"] #theme-toggle:checked ~ :is(.page-wrap, .bottom-nav) {
+  --bg: #f6efdf;
+  --surface: #fffaf0;
+  --surface-2: #efe6d4;
+  --text: #494035;
+  --text-muted: #665b4a;
+}

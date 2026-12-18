@@ -1,7 +1,10 @@
 import {lazy, Suspense} from "react";
 import {useAuth} from "../features/auth/auth";
 import Login from "../features/auth/Login";
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+import "@fontsource-variable/jetbrains-mono";
 import "../styles/style.css";
+import "../styles/reader.css";
 
 const Study = lazy(() => import("../features/study/Study"));
 

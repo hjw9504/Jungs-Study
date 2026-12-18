@@ -4,14 +4,12 @@ import Career from "../career/Career";
 import React, {useState} from "react";
 
 import {
-  BookOpenIcon,
   MagnifyingGlassIcon,
   PlusIcon,
   BookmarkIcon,
   Bars3Icon,
   Squares2X2Icon,
   PencilSquareIcon,
-  ArrowLeftIcon,
   ClockIcon,
   CheckIcon,
   XMarkIcon,
@@ -30,7 +28,8 @@ import {
 } from "./library";
 import {Editor} from "./Editor";
 import {Dialog} from "../../components/Dialog";
-import ThemeToggle, {initializeGuide} from "../../components/ThemeToggle";
+import Reader, {readingSize} from "./Reader";
+import ThemeToggle, {initializeGuide, useTheme} from "../../components/ThemeToggle";
 import guide from "./data/guide.json";
 
 const empty = {items: [], folders: [], saved: [], done: []};
@@ -41,12 +40,13 @@ export default function Study({auth}) {
         title="기술면접 백과 원문"
         className="guide"
         srcDoc={guide}
-        onLoad={initializeGuide}
+        onLoad={(event) => initializeGuide(event, readingSize())}
       />
     );
   return <Dashboard auth={auth} />;
 }
 function Dashboard({auth}) {
+  const theme = useTheme();
   const key = "jungs.study.member." + auth.user;
   const [data, setData] = useState(() => {
     try {
@@ -63,6 +63,7 @@ function Dashboard({auth}) {
     visibleTabs.some((t) => t.id === view.tab) ? view : home;
   const notes = tab === "notes",
     interview = tab === "interview";
+  const canEdit = (kind) => kind === "notes" || (kind === "blog" && auth.isAdmin);
   const showMemos =
     notes ||
     Boolean(
@@ -158,6 +159,7 @@ function Dashboard({auth}) {
     else navigate(target, "all", item.id);
   }
   async function save(item) {
+    if (!canEdit(item.kind)) return;
     if (item.kind === "notes") {
       const category = noteFolders.find((p) => p.id === item.part)?.name;
       const fields = {title: item.title, category, body: item.text};
@@ -184,7 +186,7 @@ function Dashboard({auth}) {
       memos.changed(item.memoId, row);
       if (!isCurrent()) return;
       show(null);
-      if (current?.kind === "notes") change({id: note.id}, false);
+      if (current?.kind === "notes") change({id: note.id}, {push: false});
       return;
     }
     if (!update({items: [item, ...data.items.filter((x) => x.id !== item.id)]}))
@@ -193,6 +195,7 @@ function Dashboard({auth}) {
     if (!current) navigate(item.kind);
   }
   async function remove() {
+    if (!canEdit(current.kind)) return;
     if (!window.confirm("삭제하시겠어요?")) return;
     const server = current.memoId != null;
     if (server) {
@@ -248,7 +251,7 @@ function Dashboard({auth}) {
       <button
         key={p.id}
         className={"tone" + p.color + (filter === p.id ? " on" : "")}
-        onClick={() => navigate(tab, p.id)}
+        onClick={() => change({...home, grid, tab, filter: p.id}, {preserveScroll: true})}
       >
         <p.icon />
         {p.id === "all" && notes ? "전체 메모" : p.name}
@@ -323,17 +326,17 @@ function Dashboard({auth}) {
             <Bars3Icon />
           </button>
           <button className="brand" onClick={() => navigate("blog")}>
-            <BookOpenIcon />
+            <img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />
             Jungs Tech
           </button>
-          <nav>
+          <nav aria-label="주요 메뉴">
             {visibleTabs.map((t) => (
               <button
                 key={t.id}
+                aria-current={t.id === tab ? "page" : undefined}
                 className={t.id === tab ? "selected" : ""}
                 onClick={() => navigate(t.id)}
               >
-                <t.icon />
                 {t.name}
               </button>
             ))}
@@ -348,12 +351,12 @@ function Dashboard({auth}) {
               onChange={(e) => {
                 change(
                   {query: e.target.value, limit: 8, id: null},
-                  id != null || !query
+                  {push: id != null || !query}
                 );
               }}
             />
           </label>
-          <ThemeToggle />
+          <ThemeToggle {...theme} />
           <button className="login" onClick={() => show("account")}>
             <UserIcon />
             <span>{auth.name || "내 계정"}</span>
@@ -372,7 +375,10 @@ function Dashboard({auth}) {
           <Career
             key={tab}
             stage={filter === "all" ? "전체" : filter}
-            onStage={(stage) => change({filter: stage === "전체" ? "all" : stage})}
+            onStage={(stage) => change(
+              {filter: stage === "전체" ? "all" : stage},
+              {preserveScroll: true}
+            )}
             token={auth.token}
             {...{tab, data, update, drawer, toggle, query, navigate}}
           />
@@ -419,14 +425,7 @@ function Dashboard({auth}) {
                   )
                 ))}
               {current ? (
-                <article className="reader">
-                  <div className="line">
-                    <button onClick={list}>
-                      <ArrowLeftIcon />
-                      목록으로
-                    </button>
-                    {bookmark(current)}
-                  </div>
+                <Reader key={current.id} list={list} bookmark={bookmark(current)} {...theme}>
                   <span className={"label tone" + partOf(current).color}>
                     {partOf(current).name}
                   </span>
@@ -452,7 +451,7 @@ function Dashboard({auth}) {
                           : "학습 완료"}
                       </button>
                     )}
-                    {current.kind && (
+                    {canEdit(current.kind) && (
                       <>
                         <button onClick={() => show(current)}>수정</button>
                         <button onClick={remove}>삭제</button>
@@ -489,7 +488,7 @@ function Dashboard({auth}) {
                   ) : (
                     <div dangerouslySetInnerHTML={{__html: current.html}} />
                   )}
-                </article>
+                </Reader>
               ) : (
                 <>
                   <div className="hero">
@@ -499,26 +498,26 @@ function Dashboard({auth}) {
                           ? "INTERVIEW GUIDE"
                           : notes
                           ? "MY NOTES"
-                          : "STUDY BLOG"}
+                          : "ENGINEERING BLOG"}
                       </span>
                       <h1>
                         {interview
                           ? "백엔드 기술면접 백과"
                           : notes
                           ? "내 메모"
-                          : "오늘의 공부 기록"}
+                          : "백엔드 개발 노트"}
                       </h1>
                       <p>
                         {interview
-                          ? "총 27개 주제 중 " +
+                          ? `총 ${lessons.length}개 주제 중 ` +
                             data.done.length +
                             "개 학습 완료"
                           : notes
                           ? "공부하며 떠오른 생각을 가볍게 적어보세요."
-                          : "하루하루 배운 내용을 차곡차곡 쌓아가는 공간입니다."}
+                          : "운영체제부터 분산 시스템까지, 개발하며 마주친 질문을 정리합니다."}
                       </p>
                     </div>
-                    <img src="./desk.svg" alt="" />
+                    <img src={process.env.PUBLIC_URL + "/pipeline.svg"} alt="" />
                   </div>
                   <div className="line heading">
                     <h2>
@@ -532,14 +531,14 @@ function Dashboard({auth}) {
                     <button
                       aria-label="목록 보기"
                       aria-pressed={!grid}
-                      onClick={() => change({grid: false}, false)}
+                      onClick={() => change({grid: false}, {push: false})}
                     >
                       <Bars3Icon />
                     </button>
                     <button
                       aria-label="격자 보기"
                       aria-pressed={grid}
-                      onClick={() => change({grid: true}, false)}
+                      onClick={() => change({grid: true}, {push: false})}
                     >
                       <Squares2X2Icon />
                     </button>
@@ -550,9 +549,9 @@ function Dashboard({auth}) {
                         target="_blank"
                         rel="noreferrer"
                       >
-                        v3 원문
+                        v5 원문
                       </a>
-                    ) : (
+                    ) : canEdit(tab) && (
                       <button className="primary" onClick={() => write()}>
                         <PencilSquareIcon />
                         {notes ? "메모 작성" : "글쓰기"}
@@ -571,11 +570,13 @@ function Dashboard({auth}) {
                           ? "북마크한 항목이 없습니다."
                           : notes
                           ? "첫 메모를 작성해 보세요."
-                          : "이 파트에 첫 글을 작성해 보세요."}
+                          : auth.isAdmin
+                          ? "이 파트에 첫 글을 작성해 보세요."
+                          : "아직 등록된 글이 없습니다."}
                       </p>
                     )}
                   {results.length > limit && (
-                    <button className="more" onClick={() => change({limit: limit + 8}, false)}>
+                    <button className="more" onClick={() => change({limit: limit + 8}, {push: false})}>
                       더 보기 <PlusIcon />
                     </button>
                   )}
@@ -619,7 +620,7 @@ function Dashboard({auth}) {
           </form>
         </Dialog>
       )}
-      {modal?.kind && (
+      {canEdit(modal?.kind) && (
         <Editor
           item={modal}
           parts={modal.kind === "notes" ? noteFolders : folders}

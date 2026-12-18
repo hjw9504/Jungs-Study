@@ -9,21 +9,24 @@ import {
   QueueListIcon,
   CloudIcon,
   ShieldCheckIcon,
+  ServerStackIcon,
+  ChartBarIcon,
+  BeakerIcon,
+  CubeIcon,
+  WrenchScrewdriverIcon,
   FolderIcon,
-  BookOpenIcon,
   BookmarkIcon,
   Squares2X2Icon,
-  PencilSquareIcon,
-  AcademicCapIcon, BriefcaseIcon, DocumentTextIcon,
+  AcademicCapIcon,
 } from "@heroicons/react/24/outline";
 import topics from "./data/interview.json";
 
 export const tabs = [
-  { id: "blog", name: "공부 기록", icon: BookOpenIcon },
-  { id: "interview", name: "기술면접 백과", icon: AcademicCapIcon },
-  { id: "jobs", name: "채용 공고", icon: BriefcaseIcon, adminOnly: true },
-  { id: "resume", name: "이력서 준비", icon: DocumentTextIcon, adminOnly: true },
-  { id: "notes", name: "내 메모", icon: PencilSquareIcon },
+  { id: "blog", name: "공부 기록" },
+  { id: "interview", name: "기술면접 백과" },
+  { id: "jobs", name: "채용 공고", adminOnly: true },
+  { id: "resume", name: "이력서 준비", adminOnly: true },
+  { id: "notes", name: "내 메모" },
 ];
 export const filters = [
   { id: "all", name: "전체 글", icon: Squares2X2Icon },
@@ -40,11 +43,16 @@ export const parts = [
   ["msg", "메시지 큐 · 배치", QueueListIcon],
   ["k8s", "클라우드 · 인프라", CloudIcon],
   ["auth", "인증 · 보안", ShieldCheckIcon],
+  ["msa", "분산 시스템 · MSA", ServerStackIcon],
+  ["obs", "모니터링 · 관측성", ChartBarIcon],
+  ["test", "테스트 · 성능 검증", BeakerIcon],
+  ["arch", "소프트웨어 아키텍처", CubeIcon],
+  ["ops", "장애 대응 · 트러블슈팅", WrenchScrewdriverIcon],
 ].map(([id, name, icon], i) => ({
   id: "sec-" + id,
   name,
   icon,
-  color: [0, 1, 2, 3, 4, 5, 3, 2, 0, 1][i],
+  color: [0, 1, 2, 3, 4, 5, 3, 2, 0, 1, 5, 4, 2, 3, 0][i],
 }));
 export const customPart = (p) => ({ ...p, icon: FolderIcon, color: 2 });
 export const matrix = {
