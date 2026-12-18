@@ -1,4 +1,4 @@
-# Jungs Study
+# Jungs Tech
 
 로그인한 사용자가 공부 글, 기술면접 백과, 메모와 취업 준비를 관리하는 React 앱입니다.
 
