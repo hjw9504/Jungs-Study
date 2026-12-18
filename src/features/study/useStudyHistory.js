@@ -1,7 +1,7 @@
 import {useLayoutEffect, useRef, useState} from "react";
 
 export const home = {
-  tab: "blog", filter: "all", query: "", grid: false, limit: 8, id: null,
+  tab: "blog", filter: "all", course: "all", query: "", grid: false, limit: 8, id: null,
 };
 
 // Keep search terms and item IDs in this dashboard session, outside the URL.
@@ -66,7 +66,7 @@ export default function useStudyHistory(show, toggle) {
 
   function list() {
     const previous = entries.current[index.current - 1]?.view;
-    if (previous?.tab === view.tab && previous.id == null) {
+    if (previous?.tab === "glossary" || (previous?.tab === view.tab && previous.id == null)) {
       window.history.back();
     } else {
       pendingScroll.current = 0;

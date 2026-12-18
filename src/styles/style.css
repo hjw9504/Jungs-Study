@@ -91,6 +91,8 @@ nav {
   gap: 24px;
   height: 100%;
   margin-left: 18px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 nav button {
   flex: none;
@@ -612,8 +614,6 @@ pre {
     height: 44px;
     margin: 0;
     gap: 20px;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
   .search {
     width: 30%;

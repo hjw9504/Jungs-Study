@@ -52,17 +52,17 @@ afterEach(() => {
   jest.useRealTimers();
   delete global.fetch;
 });
-test("v5 chapters, study completion and bookmark", async () => {
+test("ordered curriculum, study completion and bookmark", async () => {
   await signedIn();
-  expect(lessons).toHaveLength(72);
-  expect(new Set(lessons.map(x => x.id)).size).toBe(72);
-  expect(parts).toHaveLength(15);
+  expect(lessons).toHaveLength(90);
+  expect(new Set(lessons.map(x => x.id)).size).toBe(90);
+  expect(parts).toHaveLength(16);
   expect(new Set(lessons.map((x) => x.part))).toEqual(
     new Set(parts.map((x) => x.id))
   );
   expect(sheet.html.match(/class="cheat-card"/g)).toHaveLength(11);
   click("nav button:nth-child(2)");
-  expect(el(".hero").textContent).toContain("총 72개 주제");
+  expect(el(".hero").textContent).toContain("총 90개 주제");
   click(".bookmark");
   click(".story");
   expect(el(".stage-basic")).toBeTruthy();
@@ -615,4 +615,114 @@ test("reader controls persist size and theme, and focus is temporary", async () 
   expect(el(".reader.focused")).toBeNull();
   expect(el("output").textContent).toBe("19px");
   expect(localStorage.getItem("jungs.study.theme")).toBe("sepia");
+});
+
+test("the curriculum preserves every original lesson and has complete security labs", () => {
+  const old = require("../features/study/data/interview.json");
+  const {additions, securityAdditions, stages} = require("../features/study/data/curriculum");
+  const expected = old.filter(x => x.id !== "matrix").map(x => x.id)
+    .concat([...additions, ...securityAdditions].map(row => row[0]));
+  expect(lessons.map(x => x.id).sort()).toEqual(expected.sort());
+  expect(lessons[0].stage).toBe(stages[0]);
+  expect(lessons.at(-1).stage).toBe(stages.at(-1));
+  for (const lesson of lessons.filter(x => x.part === "sec-auth")) {
+    expect(lesson.examples.length).toBeGreaterThan(0);
+    for (const lab of lesson.examples) {
+      expect(lab.flow.length).toBeGreaterThan(2);
+      expect(lab.labels).toHaveLength(lab.flow.length);
+      expect(lab.code).toBeTruthy();
+      expect(lab.refs.length).toBeGreaterThan(0);
+    }
+  }
+});
+
+test("course filter, sequence search and lesson navigation", async () => {
+  await signedIn();
+  click("nav button:nth-child(2)");
+  input('[aria-label="학습 과정"]', "기술 리딩");
+  expect(el(".story .level").textContent).toContain("8년차");
+  expect(el(".course-picker details").textContent).toContain("복구 훈련");
+  click(".story");
+  click(".next-lesson");
+  expect(el(".reader h1").textContent).toContain("리전 장애 훈련");
+  await traverse();
+  expect(el(".reader h1").textContent).toContain("CQRS");
+  await traverse();
+  input('[aria-label="학습 과정"]', "labs");
+  input("header input", "OAuth2.0");
+  expect(el(".list").textContent).toContain("PKCE");
+  input("header input", "verifyAuthenticationResponse");
+  click(".story");
+  expect(el(".reader h1").textContent).toContain("Passkey");
+  expect(document.querySelectorAll(".security-lab")).toHaveLength(2);
+  expect(el(".sequence").textContent).toContain("인증기");
+  expect(el(".security-lab").textContent).toContain("verifyRegistrationResponse");
+  expect(el(".security-lab .diagram svg").textContent).toContain("공개키 저장");
+});
+
+test("category review covers every lesson once, with three progressive levels", () => {
+  const ids = parts.flatMap(part => part.order.map(item => item.id));
+  expect(ids.sort()).toEqual(lessons.map(item => item.id).sort());
+  for (const part of parts) {
+    expect([...new Set(part.order.map(item => item.level))]).toEqual(
+      ["핵심 복습", "실무 적용", "심화"]
+    );
+    expect(part.question).toBeTruthy();
+    for (const item of part.order) {
+      expect(lessons.find(lesson => lesson.id === item.id).part).toBe(part.id);
+    }
+  }
+});
+
+test.each(["blog", "interview"])("%s follows category order through next, back and completion", async tab => {
+  await signedIn();
+  if (tab === "interview") click("nav button:nth-child(2)");
+  const index = parts.findIndex(part => part.id === "sec-msa");
+  click("aside > button:nth-of-type(" + (index + 3) + ")");
+  expect(el('[aria-label="카테고리 복습"]').textContent).toContain("0 / 4 완료");
+  expect(el(".story .level").textContent).toBe("1 / 4 · 핵심 복습");
+  click(".story");
+  expect(el(".reader h1").textContent).toContain("CAP");
+  click(".actions button[aria-pressed]");
+  click(".next-lesson");
+  expect(el(".reader h1").textContent).toContain("Gateway");
+  expect(el(".reader .level").textContent).toBe("2 / 4 · 실무 적용");
+  await traverse();
+  await traverse();
+  expect(el('[aria-label="카테고리 복습"]').textContent).toContain("1 / 4 완료");
+});
+
+test("glossary entries cover every category and link to a lesson", () => {
+  const {terms} = require("../features/study/data/glossary");
+  expect(new Set(terms.map(term => term.english)).size).toBe(terms.length);
+  const categories = new Set();
+  for (const term of terms) {
+    expect(term.definition && term.example && term.name).toBeTruthy();
+    categories.add(lessons.find(item => item.id === term.lessonId).part);
+  }
+  expect(categories).toEqual(new Set(parts.map(part => part.id)));
+});
+
+test.each(["USER", "ADMIN"])("glossary lookup and return for %s", async role => {
+  await signedIn(role);
+  const glossary = Array.from(document.querySelectorAll("nav button"))
+    .find(button => button.textContent === "개발 용어");
+  act(() => glossary.click());
+  expect(el(".glossary")).toBeTruthy();
+  click("aside button.tone1:nth-of-type(9)");
+  for (const query of ["제이더블유티", "json web token", "jwt"]) {
+    input("header input", query);
+    expect(el(".glossary h3").textContent).toContain("JWT");
+  }
+  click(".glossary article button");
+  expect(el(".reader h1").textContent).toContain("JWT");
+  await traverse(() => el(".reader .line button").click());
+  expect(el("header input").value).toBe("jwt");
+  expect(el("aside .on").textContent).toContain("인증 · 보안");
+  input("header input", "없는개발용어");
+  expect(el(".glossary .empty")).toBeTruthy();
+  click(".glossary-heading button");
+  expect(el("header input").value).toBe("");
+  expect(el("aside .on").textContent).toContain("전체 용어");
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

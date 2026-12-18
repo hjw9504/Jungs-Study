@@ -1,0 +1,42 @@
+.glossary {
+  max-width: 46rem;
+  line-height: 1.75;
+}
+.glossary h1 { margin-top: 0; }
+.glossary > p, .glossary article p[lang], .term-example {
+  color: var(--muted);
+}
+.glossary-heading {
+  gap: 12px;
+  margin-top: 2rem;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.glossary-heading button, .glossary article button {
+  color: var(--blue);
+  font-size: var(--ui);
+  text-align: left;
+}
+.glossary article { padding: 24px 0; border-bottom: 1px solid var(--line); }
+.glossary h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 1.2rem;
+  margin: 0;
+  color: var(--heading);
+}
+.glossary h3 span {
+  color: var(--blue);
+  background: var(--active);
+  border-radius: 6px;
+  font: 600 .925rem/1.5 "JetBrains Mono Variable", monospace;
+  padding: 3px 8px;
+}
+.glossary article p[lang] { font-size: var(--ui); margin: 4px 0 10px; word-break: normal; }
+.term-example { margin: 6px 0; }
+.term-example strong { margin-right: 6px; color: var(--success); font-weight: 600; }
+.glossary article button { margin-top: 8px; min-height: 36px; }
+.glossary article button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.glossary article button svg { width: 16px; height: 16px; }

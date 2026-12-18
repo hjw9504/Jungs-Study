@@ -1,5 +1,6 @@
 import {requestMemo, toNote, useMemoList} from "../memos/memos";
 import useStudyHistory, {home} from "./useStudyHistory";
+import Glossary from "./Glossary";
 import Career from "../career/Career";
 import React, {useState} from "react";
 
@@ -23,9 +24,9 @@ import {
   matrix,
   lessons,
   sheet,
-  feed,
   previews,
 } from "./library";
+import {CoursePicker, LessonBody} from "./Learning";
 import {Editor} from "./Editor";
 import {Dialog} from "../../components/Dialog";
 import Reader, {readingSize} from "./Reader";
@@ -59,7 +60,7 @@ function Dashboard({auth}) {
   const [modal, show] = useState(null);
   const [drawer, toggle] = useState(false);
   const {view, change, list, isCurrent} = useStudyHistory(show, toggle);
-  const {tab, filter, query, grid, limit, id} =
+  const {tab, filter, course, query, grid, limit, id} =
     visibleTabs.some((t) => t.id === view.tab) ? view : home;
   const notes = tab === "notes",
     interview = tab === "interview";
@@ -97,25 +98,42 @@ function Dashboard({auth}) {
     ? [...lessons, sheet]
     : notes
     ? remote.concat(personal)
-    : personal.concat(feed);
+    : personal.concat(lessons);
   const current = id == null ? null : all.find((item) => item.id === id);
   const matches = (x, f) =>
     f === "all" || (f === "saved" ? data.saved.includes(x.id) : x.part === f);
+  const searchTerm = query.trim().toLowerCase().replace(/oauth(?=2)/g, "oauth ");
   const results = all.filter(
     (x) =>
       matches(x, filter) &&
+      (course === "all" || (course === "labs" ? x.examples?.length : x.stage?.name === course)) &&
       [
         x.title,
         x.text,
         x.sourceTitle,
+        x.searchText,
         partOf(x).name,
         ...(x.tags || []),
         ...(previews[x.id] || []),
       ]
         .join(" ")
         .toLowerCase()
-        .includes(query.trim().toLowerCase())
+        .includes(searchTerm)
   );
+  const reviewPart = !notes && parts.find(part => part.id === filter);
+  if (reviewPart) {
+    // Keep personal posts in their existing order ahead of the guided lessons.
+    results.sort((a, b) => (a.review?.index ?? -1) - (b.review?.index ?? -1));
+  }
+  function levelLabel(item) {
+    if (!item.stage) return null;
+    const label = reviewPart
+      ? (item.review.index + 1) + " / " + reviewPart.order.length + " · " + item.review.level
+      : item.stage.name + " · " + item.stage.years;
+    return <small className="level">{label}</small>;
+  }
+  const position = current?.stage ? results.indexOf(current) : -1;
+  const nextLesson = position >= 0 ? results[position + 1] : null;
   const title = [...filters, ...categories].find((p) => p.id === filter)?.name;
   function update(patch) {
     const next = {...data, ...patch};
@@ -275,11 +293,11 @@ function Dashboard({auth}) {
           )}
           <span className="summary">
             <span className={"label tone" + p.color}>{p.name}</span>
+            {levelLabel(x)}
             {data.done.includes(x.id) && (
               <small className="done">✓ 학습 완료</small>
             )}
             <strong>
-              {interview && x !== sheet && x.id + "  "}
               {heading}
             </strong>
             <span className="desc">
@@ -308,7 +326,7 @@ function Dashboard({auth}) {
   }
   const original =
     current &&
-    [...data.items, ...feed, ...lessons, sheet].find(
+    [...data.items, ...lessons, sheet].find(
       (x) => x.id === current.sourceId
     );
   const linked =
@@ -346,7 +364,7 @@ function Dashboard({auth}) {
             <input
               type="search"
               aria-label="검색"
-              placeholder="검색어를 입력하세요"
+              placeholder={tab === "glossary" ? "용어 검색 · 예) JWT" : "검색어를 입력하세요"}
               value={query}
               onChange={(e) => {
                 change(
@@ -371,7 +389,9 @@ function Dashboard({auth}) {
             onClick={() => toggle(false)}
           />
         )}
-        {tab === "jobs" || tab === "resume" ? (
+        {tab === "glossary" ? (
+          <Glossary {...{query, filter, limit, change, navigate, drawer, toggle}} />
+        ) : tab === "jobs" || tab === "resume" ? (
           <Career
             key={tab}
             stage={filter === "all" ? "전체" : filter}
@@ -429,6 +449,7 @@ function Dashboard({auth}) {
                   <span className={"label tone" + partOf(current).color}>
                     {partOf(current).name}
                   </span>
+                  {levelLabel(current)}
                   <h1>{current.title}</h1>
                   <div className="actions">
                     {current.kind !== "notes" && (
@@ -464,7 +485,7 @@ function Dashboard({auth}) {
                       onClick={() => {
                         navigate(
                           original.kind ||
-                            (feed.includes(original) ? "blog" : "interview"),
+                            (original === sheet ? "interview" : "blog"),
                           "all", original.id
                         );
                       }}
@@ -486,7 +507,12 @@ function Dashboard({auth}) {
                   {current.kind ? (
                     <p className="plain">{current.text}</p>
                   ) : (
-                    <div dangerouslySetInnerHTML={{__html: current.html}} />
+                    <LessonBody lesson={current} />
+                  )}
+                  {nextLesson?.stage && (
+                    <button className="next-lesson" onClick={() => read(nextLesson)}>
+                      다음 글 · {nextLesson.title} →
+                    </button>
                   )}
                 </Reader>
               ) : (
@@ -519,6 +545,22 @@ function Dashboard({auth}) {
                     </div>
                     <img src={process.env.PUBLIC_URL + "/pipeline.svg"} alt="" />
                   </div>
+                  {!notes && filter === "all" && (
+                    <CoursePicker course={course} done={data.done}
+                      select={value => change({course: value, limit: 8}, {preserveScroll: true})} />
+                  )}
+                  {reviewPart && !query && (
+                    <section className="course-picker" aria-label="카테고리 복습">
+                      <div className="line">
+                        <strong>핵심 복습 → 실무 적용 → 심화</strong>
+                        <small>
+                          {reviewPart.order.filter(item => data.done.includes(item.id)).length}
+                          {" / "}{reviewPart.order.length} 완료
+                        </small>
+                      </div>
+                      <p>{reviewPart.question}</p>
+                    </section>
+                  )}
                   <div className="line heading">
                     <h2>
                       {query

@@ -89,3 +89,71 @@
   #reading-settings:not([hidden]) { justify-content: center; }
   #reading-settings button { padding: 0 6px; }
 }
+
+.course-picker {
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: var(--ui);
+}
+.course-picker .line { flex-wrap: wrap; gap: 8px; }
+.course-picker select {
+  width: auto;
+  max-width: 100%;
+  color: var(--text);
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.course-picker details, .course-picker p, .self-check p { margin-top: 10px; }
+.course-picker summary, .self-check summary { cursor: pointer; color: var(--blue); }
+.level { margin-left: 10px; color: var(--muted); font-size: var(--caption); }
+.security-lab, .self-check, .reader .next-lesson {
+  margin-top: 2em;
+  padding-top: 1.4em;
+  border-top: 1px solid var(--line);
+}
+.security-lab h2 { font-size: 1.22em; line-height: 1.5; }
+.sequence { list-style: none; padding: 0; counter-reset: step; }
+.sequence li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 2.6em;
+}
+.sequence li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: .1em;
+  background: var(--active);
+  color: var(--blue);
+  border-radius: 50%;
+  font-size: .85em;
+  width: 2em;
+  text-align: center;
+  line-height: 2;
+}
+.sequence li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: .85em;
+  top: 2.1em;
+  bottom: -.7em;
+  border-left: 1px solid var(--line);
+}
+.sequence strong { color: var(--blue); }
+.security-lab figure { margin: 1.5em 0; min-width: 0; }
+.security-lab figcaption { color: var(--muted); font-size: .9em; }
+.security-lab pre { max-width: 100%; tab-size: 2; }
+.security-lab .ref-line a { margin-right: 1em; }
+.reader .next-lesson { width: 100%; text-align: left; justify-content: flex-start; color: var(--blue); order: 2; }
+.security-lab .diagram {
+  margin-block: 1.2em;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.security-lab .diagram svg {
+  display: block;
+  margin: auto;
+  text-anchor: middle;
+  font: 14px "Pretendard Variable", sans-serif;
+  fill: var(--text);
+}
