@@ -1,3 +1,4 @@
+import {loginDestination, loginRoute, normalizeLocation, routeAt} from "../../app/routes";
 import { useState, useEffect } from "react";
 
 const fields = {
@@ -23,6 +24,8 @@ function claims(token) {
   } catch { return {}; }
 }
 const postErrors = {
+  "user/idp/register": "간편 회원가입에 실패했습니다. 입력 정보를 확인하거나 간편 로그인을 다시 시작해 주세요.",
+  "user/register": "회원가입에 실패했습니다. 입력한 정보를 확인해 주세요.",
   "user/login": "아이디와 비밀번호를 확인해 주세요.",
   "email/auth/code": "인증 코드 발송에 실패했습니다. 다시 시도해 주세요.",
   "email/verify/code": "인증 코드가 올바르지 않습니다.",
@@ -34,7 +37,7 @@ async function post(path, data, headers = {}) {
     body: JSON.stringify(data),
   });
   if (!response.ok && response.status !== 401 && response.status !== 403)
-    throw Error("로그인 서버에 연결할 수 없습니다.");
+    throw Error("인증 서버에 연결할 수 없습니다. 다시 시도해 주세요.");
   if (response.ok) {
     const json = await response.json();
     if (json.error_code === 0) return json.result_data;
@@ -42,22 +45,51 @@ async function post(path, data, headers = {}) {
   throw Error(postErrors[path] ?? expired);
 }
 
+export async function checkUserId(id) {
+  const params = new URLSearchParams({ user_id: id });
+  const response = await fetch("/api/user/check/userId?" + params, {
+    method: "GET", cache: "no-store",
+  });
+  const json = response.ok && await response.json();
+  if (json.error_code !== 0 || typeof json.result_data !== "boolean")
+    throw Error("아이디 중복 확인에 실패했습니다. 다시 시도해 주세요.");
+  if (json.result_data) throw Error("이미 사용 중인 아이디입니다.");
+}
+
+export async function sendSignupCode(email) {
+  const data = await post("email/auth/code", { email });
+  if (!data?.email_verify_token) throw Error(postErrors["email/auth/code"]);
+  return data.email_verify_token;
+}
+
+export function verifySignupCode(email, token, code) {
+  return post("email/verify/code", { email, email_verify_token: token, auth_code: code });
+}
+
+export async function register(fields) {
+  const result = await post("user/register", fields);
+  if (result !== "success") throw Error(postErrors["user/register"]);
+}
+
 export const studyUrl = "https://jungs-auth.dev/";
 
+const socialLifetime = 10 * 60 * 1000;
 const redirect = new URL(studyUrl).pathname;
 function redirectRecord({ provider, time }) {
-  return JSON.stringify({ provider, redirect, expires: time + 600000 });
+  return JSON.stringify({ provider, redirect, expires: time + socialLifetime });
 }
 
 export function startSocial(provider, origin = window.location.origin) {
   if (!Object.hasOwn(providers, provider)) throw Error("지원하지 않는 로그인 방식입니다.");
   // Start on the callback origin so sessionStorage survives the OAuth round trip.
-  if (origin !== new URL(studyUrl).origin) return studyUrl + "#social=" + provider;
-  const request = { provider, time: Date.now() };
+  const route = routeAt(window.location.pathname);
+  const path = route === loginRoute ? loginDestination() : route.path;
+  if (origin !== new URL(studyUrl).origin) return new URL(path, studyUrl).href + "#social=" + provider;
+  const request = { provider, path, time: Date.now() };
   sessionStorage.setItem(pending, JSON.stringify(request));
   // Shared with the main app's /idp/result when the server omits redirect.
   sessionStorage.setItem("idp_redirect", redirectRecord(request));
-  save("studyOAuth", provider, 600);
+  save("studyOAuth", provider, socialLifetime / 1000);
   const base = process.env.REACT_APP_AUTH_SERVER || "/api";
   const params = new URLSearchParams({ redirectUri: studyUrl, redirect });
   return base + "/oauth/" + provider + "?" + params.toString();
@@ -79,13 +111,18 @@ async function socialResult(params) {
   const request = clearSocialRequest();
   const idpType = params.get("idp_type")?.toLowerCase();
   const idp_token = params.get("idp_token");
-  if (!idp_token || !request || request.provider !== idpType ||
-      Date.now() - request.time > 600000 || !Object.hasOwn(providers, idpType))
+  if (!idp_token || !Number.isFinite(request?.time) || request.provider !== idpType ||
+      Date.now() >= request.time + socialLifetime || !Object.hasOwn(providers, idpType))
     throw Error("간편 로그인을 다시 시작해 주세요.");
+  const target = new URL(request.path || "/", studyUrl);
+  const tab = routeAt(target.pathname);
+  const path = tab?.id ? tab.path : "/";
+  window.history.replaceState(null, "", path + (target.searchParams.has("guide") ? "?guide=1" : ""));
   const body = { idp_type: idpType, idp_token };
   const linked = await post("oauth/check/idp/register", body);
-  if (linked !== true) throw Error("연결된 계정이 없습니다. 기존 계정으로 로그인해 주세요.");
-  return post("user/idp/login", body);
+  if (linked === false) return { signup: { body, expires: request.time + socialLifetime } };
+  if (linked !== true) throw Error("계정 연결 상태를 확인할 수 없습니다. 다시 시도해 주세요.");
+  return { user: await post("user/idp/login", body) };
 }
 
 function makeSession(data) {
@@ -111,9 +148,32 @@ export function useAuth() {
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
   const [pendingAdmin, setPendingAdmin] = useState(null);
+  const [pendingSignup, setPendingSignup] = useState(null);
+
+  async function registerSocial(name, email) {
+    const { body, expires } = pendingSignup;
+    if (Date.now() >= expires) {
+      setPendingSignup(null);
+      setError("가입 시간이 만료되었습니다. 간편 로그인을 다시 시작해 주세요.");
+      return;
+    }
+    const result = await post("user/idp/register", { ...body, name, email });
+    if (result === false) throw Error(postErrors["user/idp/register"]);
+    try {
+      const user = await post("user/idp/login", body);
+      setSession(persist(user));
+      setError("");
+    } catch {
+      setError("회원가입은 완료되었습니다. 간편 로그인을 다시 시도해 주세요.");
+    } finally {
+      setPendingSignup(null);
+    }
+  }
+
   function logout() {
     Object.keys(fields).forEach(key => save(key, "", 0));
     clearSocialRequest();
+    setPendingSignup(null);
     setSession(null);
     setPendingAdmin(null);
     setError("");
@@ -143,18 +203,23 @@ export function useAuth() {
   }
   useEffect(() => {
     let active = true;
+    normalizeLocation();
+    window.addEventListener("popstate", normalizeLocation);
     async function restore() {
-      const params = new URLSearchParams(window.location.hash.slice(1) || window.location.search);
+      const route = routeAt(window.location.pathname);
+      const params = new URLSearchParams(route ? window.location.hash.slice(1) || window.location.search : "");
       const provider = params.get("social");
       if (Object.hasOwn(providers, provider) && window.location.origin === new URL(studyUrl).origin) {
-        window.history.replaceState(null, "", new URL(studyUrl).pathname);
+        window.history.replaceState(null, "", route.path + window.location.search);
         window.location.replace(startSocial(provider));
         return;
       }
       if (params.has("idp_token") || params.has("idp_type")) {
         window.history.replaceState(null, "", new URL(studyUrl).pathname);
-        const data = await socialResult(params);
-        if (active) setSession(persist(data));
+        const { signup, user } = await socialResult(params);
+        if (!active) return;
+        if (signup) setPendingSignup(signup);
+        else setSession(persist(user));
         return;
       }
       const token = cookie("accessToken");
@@ -169,7 +234,10 @@ export function useAuth() {
       if (active) setError(err instanceof TypeError || err instanceof SyntaxError
         ? "로그인 상태를 확인할 수 없습니다." : err.message);
     }).finally(() => { if (active) setChecking(false); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.removeEventListener("popstate", normalizeLocation);
+    };
   }, []);
 
   useEffect(() => {
@@ -215,5 +283,10 @@ export function useAuth() {
       document.removeEventListener("visibilitychange", check);
     };
   }, [session]);
-  return { login, logout, checking, error, isAdmin: session?.role === "ADMIN", token: session?.token, user: session?.user, name: cookie("name") || cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
+  const socialSignup = pendingSignup && {
+    provider: providers[pendingSignup.body.idp_type],
+    submit: registerSocial,
+    cancel: () => setPendingSignup(null),
+  };
+  return { login, logout, checking, error, socialSignup, isAdmin: session?.role === "ADMIN", token: session?.token, user: session?.user, name: cookie("name") || cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
 }

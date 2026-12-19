@@ -1,15 +1,20 @@
 import {useLayoutEffect, useRef, useState} from "react";
+import {routeAt, tabById} from "../../app/routes";
 
 export const home = {
-  tab: "blog", filter: "all", course: "all", query: "", grid: false, limit: 8, id: null,
+  tab: "blog", filter: "all", course: "all", query: "", grid: false, page: 1, id: null,
 };
 
+function initialView() {
+  return {...home, tab: routeAt(window.location.pathname).id};
+}
+
 // Keep search terms and item IDs in this dashboard session, outside the URL.
-export default function useStudyHistory(show, toggle) {
-  const [session] = useState(() => crypto.randomUUID());
-  const entries = useRef([{view: home, y: 0}]);
+export default function useStudyHistory(show, toggle, isAdmin) {
+  const [view, setView] = useState(initialView);
+  const session = useRef(null);
+  const entries = useRef([{view, y: 0}]);
   const index = useRef(0);
-  const [view, setView] = useState(home);
   const pendingScroll = useRef(null);
   const traversal = useRef(0);
 
@@ -17,13 +22,24 @@ export default function useStudyHistory(show, toggle) {
     const history = window.history;
     const previous = history.scrollRestoration;
     history.scrollRestoration = "manual";
-    history.replaceState({session, index: 0}, "");
+    function startHistory() {
+      session.current = crypto.randomUUID();
+      index.current = 0;
+      history.replaceState({session: session.current, index: 0}, "", tabById(entries.current[0].view.tab).path);
+    }
+    startHistory();
     function restore(event) {
+      if (!routeAt(window.location.pathname)?.id) return;
       const target = event.state;
-      if (target?.session !== session || !entries.current[target.index]) return;
-      entries.current[index.current].y = window.scrollY;
-      index.current = target.index;
-      const entry = entries.current[target.index];
+      if (target?.session === session.current && entries.current[target.index]) {
+        entries.current[index.current].y = window.scrollY;
+        index.current = target.index;
+      } else {
+        // History from before a reload has no in-memory search or scroll state.
+        entries.current = [{view: initialView(), y: 0}];
+        startHistory();
+      }
+      const entry = entries.current[index.current];
       traversal.current++;
       show(null);
       toggle(false);
@@ -36,7 +52,15 @@ export default function useStudyHistory(show, toggle) {
       window.removeEventListener("popstate", restore);
       history.scrollRestoration = previous;
     };
-  }, [session, show, toggle]);
+  }, [show, toggle]);
+
+  useLayoutEffect(() => {
+    if (!isAdmin && tabById(view.tab).adminOnly) {
+      entries.current[index.current] = {view: home, y: 0};
+      window.history.replaceState(window.history.state, "", tabById(home.tab).path);
+      setView(home);
+    }
+  }, [view, isAdmin]);
 
   useLayoutEffect(() => {
     if (pendingScroll.current != null) {
@@ -53,12 +77,14 @@ export default function useStudyHistory(show, toggle) {
     if (Object.keys(patch).every(key => entry.view[key] === next[key])) return;
     if (push) {
       entry.y = window.scrollY;
-      window.history.pushState({session, index: i + 1}, "");
+      window.history.pushState({session: session.current, index: i + 1}, "", tabById(next.tab).path);
       const y = preserveScroll ? entry.y : 0;
       entries.current.splice(i + 1, Infinity, {view: next, y});
       index.current++;
       pendingScroll.current = preserveScroll ? null : 0;
     } else {
+      if (entry.view.tab !== next.tab)
+        window.history.replaceState(window.history.state, "", tabById(next.tab).path);
       entry.view = next;
     }
     setView(next);

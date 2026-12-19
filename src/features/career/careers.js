@@ -49,16 +49,17 @@ export async function requestCareer(token, method, id, draft) {
   return opening(json.result_data);
 }
 
-export function useCareers(token) {
+export function useRecords(token, request, enabled = true) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     setLoading(true);
     setError("");
-    requestCareer(token, "GET")
+    request(token, "GET")
       .then((list) => {
         if (active) setRows(list);
       })
@@ -71,7 +72,7 @@ export function useCareers(token) {
     return () => {
       active = false;
     };
-  }, [token, revision]);
+  }, [token, revision, request, enabled]);
 
   function changed(id, row) {
     setRows((previous) => {

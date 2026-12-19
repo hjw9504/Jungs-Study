@@ -1,4 +1,5 @@
-import { ArrowRightIcon, BookOpenIcon, PlusIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import Pagination, {paginate} from "./Pagination";
+import { ArrowRightIcon, BookOpenIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { terms } from "./data/glossary";
 import { lessons, parts } from "./library";
 import "../../styles/glossary.css";
@@ -23,12 +24,13 @@ function rank(term, search) {
   return term.description.includes(search) ? 3 : -1;
 }
 
-export default function Glossary({query, filter, limit, change, navigate, drawer, toggle}) {
+export default function Glossary({query, filter, page, change, navigate, drawer, toggle}) {
   const search = normalize(query);
   const matches = entries.map(entry => ({entry, rank: rank(entry, search)}))
     .filter(match => match.rank >= 0)
     .sort((a, b) => a.rank - b.rank);
   const results = matches.filter(({entry}) => filter === "all" || entry.lesson.part === filter);
+  const pagination = paginate(results, page);
   const categories = [{id: "all", name: "전체 용어", icon: BookOpenIcon}, ...parts];
   const selected = categories.find(item => item.id === filter);
   return (
@@ -40,7 +42,7 @@ export default function Glossary({query, filter, limit, change, navigate, drawer
         {categories.map(({id, name, icon: Icon, color}) => (
           <button key={id} className={id === filter ? "on" : color == null ? "" : "tone" + color}
             aria-current={id === filter ? "true" : undefined}
-            onClick={() => change({filter: id, limit: 8}, {preserveScroll: true})}>
+            onClick={() => change({filter: id, page: 1}, {preserveScroll: true})}>
             <Icon />{name}
             <small>{id === "all" ? matches.length : matches.filter(({entry}) => entry.lesson.part === id).length}</small>
           </button>
@@ -52,10 +54,10 @@ export default function Glossary({query, filter, limit, change, navigate, drawer
         <div className="line glossary-heading">
           <h2 aria-live="polite">{selected.name} <em>{results.length}</em></h2>
           {(query || filter !== "all") && (
-            <button onClick={() => change({filter: "all", query: "", limit: 8})}>전체 보기</button>
+            <button onClick={() => change({filter: "all", query: "", page: 1})}>전체 보기</button>
           )}
         </div>
-        {results.slice(0, limit).map(({entry}) => (
+        {pagination.items.map(({entry}) => (
           <article key={entry.english}>
             <h3>{entry.short && <span>{entry.short}</span>}{entry.name}</h3>
             <p lang="en">{entry.english}</p>
@@ -67,11 +69,7 @@ export default function Glossary({query, filter, limit, change, navigate, drawer
           </article>
         ))}
         {!results.length && <p className="empty">일치하는 용어가 없습니다. 다른 검색어나 분류를 선택하세요.</p>}
-        {results.length > limit && (
-          <button className="more" onClick={() => change({limit: limit + 16}, {push: false})}>
-            더 보기 <PlusIcon />
-          </button>
-        )}
+        <Pagination pagination={pagination} change={change} />
       </main>
     </>
   );

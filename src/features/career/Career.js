@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { PlusIcon, XMarkIcon, FolderIcon } from "@heroicons/react/24/outline";
-import { requestCareer, useCareers } from "./careers";
+import { requestCareer, useRecords } from "./careers";
+import { requestProfile, profileStages } from "./profiles";
+import ResumeBody from "./ResumeBody";
 import { Dialog } from "../../components/Dialog";
 
 export default function Career({
@@ -20,10 +22,19 @@ export default function Career({
   const [draft, edit] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const careers = useCareers(token);
+  const [preview, setPreview] = useState(null);
+  const [notice, setNotice] = useState("");
+  const careers = useRecords(token, requestCareer);
+  const profiles = useRecords(token, requestProfile, !jobs);
+  const list = jobs ? careers : profiles;
+  const request = jobs ? requestCareer : requestProfile;
+  const links = data.profileJobs || {};
   const local = data.jobs || [];
   const openings = careers.rows.concat(local);
-  const records = jobs ? openings : data.resume || [];
+  const records = jobs ? openings : [
+    ...profiles.rows.map(row => ({ ...row, job: links[row.id] })),
+    ...(data.resume || []),
+  ];
   const stages = jobs
     ? [
         ...new Set(
@@ -38,7 +49,7 @@ export default function Career({
           ].filter(Boolean)
         ),
       ]
-    : ["작성 중", "검토 중", "완성"];
+    : [...new Set([...Object.values(profileStages), ...(data.resume || []).map(x => x.stage).filter(Boolean)])];
   const jobName = (id) => openings.find((x) => x.id === id)?.title;
   const missingJob = careers.loading
     ? "공고 확인 중…"
@@ -65,38 +76,55 @@ export default function Career({
       setBusy(false);
     }
   }
-  function start(entry) {
+  function editEntry(row) {
+    setPreview(null);
+    if (!jobs && !row.remote) edit({ ...row, stage: profileStages.ACTIVE });
+    else edit(row);
+  }
+  function start(entry, viewOnly = false) {
     setError("");
-    if (!jobs || !entry.remote) return edit(entry);
-    run(async () => edit(await requestCareer(token, "GET", entry.id)));
+    setNotice("");
+    const open = viewOnly ? setPreview : editEntry;
+    if (!entry.remote) return open(entry);
+    run(async () => {
+      const row = await request(token, "GET", entry.id);
+      open({ ...row, job: entry.job });
+    });
   }
   function save(e) {
     e.preventDefault();
     if (!draft.title?.trim() || busy) return;
-    if (!jobs) {
-      const entry = {
-        ...draft,
-        title: draft.title.trim(),
-        id: draft.id || crypto.randomUUID(),
-      };
-      if (
-        update({ resume: [entry, ...records.filter((x) => x.id !== entry.id)] })
-      )
-        finish();
-      return;
-    }
     run(async () => {
       const id = draft.remote ? draft.id : undefined;
-      const row = await requestCareer(token, id ? "PUT" : "POST", id, draft);
-      if (draft.id && !draft.remote) {
+      const row = await request(token, id ? "PUT" : "POST", id, draft);
+      const legacy = draft.id && !draft.remote;
+      if (jobs && legacy) {
         update({
           jobs: local.filter((x) => x.id !== draft.id),
           resume: (data.resume || []).map((x) =>
             x.job === draft.id ? { ...x, job: row.id } : x
           ),
+          profileJobs: Object.fromEntries(Object.entries(links).map(([key, job]) =>
+            [key, job === draft.id ? row.id : job]
+          )),
         });
       }
-      careers.changed(id, row);
+      if (!jobs && row && (legacy || draft.job !== links[row.id])) {
+        const profileJobs = { ...links };
+        if (draft.job) profileJobs[row.id] = draft.job;
+        else delete profileJobs[row.id];
+        update({
+          profileJobs,
+          ...(legacy && { resume: data.resume.filter(x => x.id !== draft.id) }),
+        });
+      }
+      if (row) list.changed(id, row);
+      else {
+        list.reload();
+        if (legacy || draft.job) {
+          setNotice("저장 후 이력서 번호를 받지 못했습니다. 목록에서 새 이력서를 확인하고 필요한 공고를 다시 연결해 주세요.");
+        }
+      }
       finish();
     });
   }
@@ -106,13 +134,18 @@ export default function Career({
   }
   function remove(entry) {
     if (!window.confirm("삭제하시겠어요?")) return;
-    if (!jobs || !entry.remote) {
+    if (!entry.remote) {
       update({ [tab]: (data[tab] || []).filter((x) => x.id !== entry.id) });
       return;
     }
     run(async () => {
-      await requestCareer(token, "DELETE", entry.id);
-      careers.changed(entry.id);
+      await request(token, "DELETE", entry.id);
+      if (!jobs && links[entry.id]) {
+        const profileJobs = { ...links };
+        delete profileJobs[entry.id];
+        update({ profileJobs });
+      }
+      list.changed(entry.id);
     });
   }
   function bind(k) {
@@ -126,7 +159,7 @@ export default function Career({
     <>
       <aside className={drawer ? "open" : ""}>
         <div className="line">
-          {jobs ? "지원 현황" : "작성 현황"}
+          {jobs ? "지원 현황" : "이력서 상태"}
           <button
             className="mobile"
             onClick={() => toggle(false)}
@@ -183,13 +216,20 @@ export default function Career({
             {careers.error} <button onClick={careers.reload}>다시 시도</button>
           </p>
         )}
+        {!jobs && profiles.loading && <p role="status">이력서를 불러오는 중…</p>}
+        {!jobs && profiles.error && (
+          <p role="alert">
+            {profiles.error} <button onClick={profiles.reload}>다시 시도</button>
+          </p>
+        )}
+        {notice && <p role="status">{notice}</p>}
         {!draft && error && (
           <p role="alert">
             {error}{" "}
             <button
               onClick={() => {
                 setError("");
-                careers.reload();
+                list.reload();
               }}
             >
               목록 새로고침
@@ -197,24 +237,26 @@ export default function Career({
           </p>
         )}
         {visible.map((x) => (
-          <section key={x.id} className="record">
+          <section key={(x.remote ? "server:" : "local:") + x.id} className="record">
             <span className="label tone0">{x.stage}</span>
+            {!jobs && !x.remote && <small> · 이 브라우저에만 저장됨</small>}
             <h2>{x.title}</h2>
             {x.deadline && <p>지원 마감 · {x.deadline}</p>}
             {x.job && <p>연결 공고 · {jobName(x.job) || missingJob}</p>}
-            <p className="plain">{x.text}</p>
+            {jobs ? <p className="plain">{x.text}</p> : <ResumeBody body={x.text} excerpt />}
             <div className="actions">
               {jobs && /^https?:\/\//i.test(x.url) && (
                 <a href={x.url} target="_blank" rel="noreferrer">
                   공고 보기 ↗
                 </a>
               )}
+              {!jobs && <button onClick={() => start(x, true)}>상세 보기</button>}
               <button onClick={() => start(x)}>수정</button>
               <button onClick={() => remove(x)}>삭제</button>
             </div>
           </section>
         ))}
-        {!visible.length && !(jobs && (careers.loading || careers.error)) && (
+        {!visible.length && !list.loading && !list.error && (
           <p className="empty">
             {query || stage !== "전체"
               ? "해당하는 항목이 없습니다."
@@ -224,7 +266,18 @@ export default function Career({
           </p>
         )}
       </main>
-      {busy && !draft && <Dialog title="채용 공고 처리 중…" />}
+      {busy && !draft && <Dialog title={jobs ? "채용 공고 처리 중…" : "이력서 처리 중…"} />}
+      {preview && (
+        <Dialog title="이력서 상세" close={() => setPreview(null)}>
+          <article className="resume-detail">
+            <span className="label tone0">{preview.stage}</span>
+            <h2>{preview.title}</h2>
+            {preview.job && <p>연결 공고 · {jobName(preview.job) || missingJob}</p>}
+            <ResumeBody body={preview.text} />
+            <button className="primary" onClick={() => editEntry(preview)}>수정</button>
+          </article>
+        </Dialog>
+      )}
       {draft && (
         <Dialog
           title={title}
@@ -249,7 +302,7 @@ export default function Career({
             <label>
               상태
               <select {...bind("stage")}>
-                {stages.map((s) => (
+                {(jobs ? stages : Object.values(profileStages)).map((s) => (
                   <option key={s}>{s}</option>
                 ))}
               </select>
@@ -299,6 +352,7 @@ export default function Career({
             <label>
               {jobs ? "메모" : "이력서 내용"}
               <textarea
+                className={jobs ? undefined : "resume-body"}
                 maxLength={jobs ? 500 : undefined}
                 {...bind("text")}
                 placeholder={
@@ -310,7 +364,9 @@ export default function Career({
             </label>
             <small>
               {!jobs
-                ? "이 브라우저에만 저장됩니다."
+                ? (draft.id && !draft.remote
+                  ? "저장하면 기존 이력서를 서버로 옮깁니다. 공고 연결은 이 브라우저에만 저장됩니다."
+                  : "이력서는 내 계정에, 공고 연결은 이 브라우저에 저장됩니다.")
                 : draft.id && !draft.remote
                 ? "저장하면 기존 공고를 서버로 옮깁니다."
                 : "내 계정에 공고가 저장됩니다."}

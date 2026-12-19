@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/env bash요
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

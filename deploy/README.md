@@ -11,6 +11,12 @@
 3. `jungs-auth.dev`의 HTTPS `server` 블록에서 일반 JS 정규식보다 앞에 `study.conf`를 포함합니다. 기존 `/idp/result` 블록이 있으면 중복되지 않게 병합합니다.
 4. 같은 파일을 제공하는 HTTP 및 IP 접속은 HTTPS 정식 주소로 리디렉션합니다.
 
+### 탭 주소 직접 접속
+
+[study.conf](study.conf)는 `/login`과 등록된 탭 경로를 앱으로 연결합니다. 기존 `location /`의 `try_files ... /index.html` 폴백을 이 파일의 `location /`으로 교체하고 기존 `@study_unknown` 리다이렉트를 제거하세요. 같은 블록을 두 번 정의하지 마세요. 앱의 웹 루트와 기존 API, 정적 파일, OAuth 경로 설정은 유지합니다.
+
+`/mypage`와 `/profile/unknown`은 로그인 상태에 관계없이 서버에서 HTTP 404를 반환합니다. 앱은 세션 확인 후 비로그인 방문자를 `/login`으로 이동시키고 로그인 회원에게는 원래 주소에서 404 페이지를 표시합니다. Nginx는 `error_page 404 /index.html`로 앱을 내부 호출합니다. 중첩 경로에서도 정적 파일을 불러올 수 있도록 `PUBLIC_URL=/`로 빌드하세요. `/profile/`은 `/profile`로 이동합니다. 설정 적용 후 `curl -I https://jungs-auth.dev/mypage`로 404 응답과 리다이렉트가 없음을 확인하세요.
+
 ## 2. 소셜 로그인 복귀 경로
 
 복귀 경로만 설정할 때는 [study-oauth.conf](study-oauth.conf)와 [study.conf](study.conf)의 `/idp/result` 블록을 함께 적용합니다.
@@ -19,9 +25,9 @@
 2. `/api/oauth/callback/`을 처리하는 기존 `location`의 `proxy_pass` 바로 뒤에 `include /etc/nginx/study-oauth.conf;`를 추가합니다.
 3. 새 규칙을 기존 `proxy_redirect` 규칙 앞에 두고 중복된 `default`를 제거합니다. 기존 설정이 `off`이거나 `proxy_pass`에 변수를 쓰면 새 파일의 `proxy_redirect default;`와 기존 `off` 설정을 모두 제거합니다.
 
-앱은 `/api/oauth/{provider}`로 인증을 시작합니다. Nginx는 `studyOAuth` 쿠키를 확인해 Spring 응답의 `/idp/result` 주소에 `&redirect=/jungs-study`를 추가합니다. 브라우저가 이 주소를 요청하면 공부 앱은 `/jungs-study/`로 돌아가고 다른 요청은 기존 React 앱의 `index.html`로 연결됩니다.
+앱은 `/api/oauth/{provider}`로 인증을 시작합니다. Nginx는 `studyOAuth` 쿠키를 확인해 Spring 응답의 `/idp/result` 주소에 `&redirect=/`를 추가합니다. 브라우저가 이 주소를 요청하면 공부 앱은 `/`로 돌아와 로그인 시작 시의 탭 경로를 복원하고 다른 요청은 기존 React 앱의 `index.html`로 연결됩니다.
 
-인증 서버에서 제공업체별 OAuth `state` 검증을 유지하세요. 앱은 `/api/oauth/check/idp/register`로 연결 여부를 확인한 뒤 연결된 계정에만 `/api/user/idp/login`을 호출합니다.
+인증 서버에서 제공업체별 OAuth `state` 검증을 유지하세요. 앱은 `/api/oauth/check/idp/register`로 연결 여부를 확인한 뒤 기존 계정은 `/api/user/idp/login`으로 로그인합니다. 미가입 계정은 약관 동의 후 사용자가 가입을 제출하면 `/api/user/idp/register`를 호출하고 성공 시 로그인합니다.
 
 ## 3. 설정 적용과 확인
 

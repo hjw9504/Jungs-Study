@@ -1,13 +1,35 @@
-import {useState} from "react";
+import Register from "./Register";
+import {useEffect, useState} from "react";
 import {providers, startSocial} from "./auth";
 import ThemeToggle, {useTheme} from "../../components/ThemeToggle";
 
-export default function Login({login, message, needsEmailVerify, verifyAdminCode, cancelAdminVerify}) {
+export default function Login({login, message, socialSignup, needsEmailVerify, verifyAdminCode, cancelAdminVerify}) {
   const theme = useTheme();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [joining, setJoining] = useState(() => window.location.hash === "#register");
+  const [registeredId, setRegisteredId] = useState("");
+
+  useEffect(() => {
+    function sync() {
+      setJoining(window.location.hash === "#register");
+      setError("");
+      setRegisteredId("");
+    }
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  function showLogin(id = "") {
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    setRegisteredId(id);
+    setError("");
+    setJoining(false);
+  }
+
   async function submit(e) {
+    setRegisteredId("");
     e.preventDefault();
     setBusy(true);
     const fields = new FormData(e.currentTarget);
@@ -82,6 +104,15 @@ export default function Login({login, message, needsEmailVerify, verifyAdminCode
     );
   }
 
+  if (joining || socialSignup) {
+    return (
+      <main className="signin">
+        <ThemeToggle {...theme} />
+        <Register showLogin={showLogin} socialSignup={socialSignup} />
+      </main>
+    );
+  }
+
   return (
     <main className="signin">
       <ThemeToggle {...theme} />
@@ -89,9 +120,10 @@ export default function Login({login, message, needsEmailVerify, verifyAdminCode
         <h1><img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />Jungs Tech</h1>
         <p>백엔드 개발 노트와 기술면접 백과</p>
         <form onSubmit={submit}>
+          {registeredId && <small className="auth-success" role="status">회원가입이 완료되었습니다. 로그인해 주세요.</small>}
           <label>
             아이디
-            <input required name="id" autoComplete="username" />
+            <input required name="id" autoComplete="username" defaultValue={registeredId} />
           </label>
           <label>
             비밀번호
@@ -102,7 +134,7 @@ export default function Login({login, message, needsEmailVerify, verifyAdminCode
               autoComplete="current-password"
             />
           </label>
-          {(error || message) && <p role="alert">{error || message}</p>}
+          {!registeredId && (error || message) && <p role="alert">{error || message}</p>}
           <button className="primary" disabled={busy}>
             {busy ? "로그인 중…" : "로그인"}
           </button>
@@ -119,6 +151,9 @@ export default function Login({login, message, needsEmailVerify, verifyAdminCode
               {name}로 로그인
             </button>
           ))}
+        </div>
+        <div className="auth-switch">
+          계정이 없으신가요? <a href="#register">회원가입</a>
         </div>
       </section>
     </main>

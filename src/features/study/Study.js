@@ -1,4 +1,6 @@
+import Pagination, {paginate, pageForIndex} from "./Pagination";
 import {requestMemo, toNote, useMemoList} from "../memos/memos";
+import {tabs} from "../../app/routes";
 import useStudyHistory, {home} from "./useStudyHistory";
 import Glossary from "./Glossary";
 import Career from "../career/Career";
@@ -17,7 +19,6 @@ import {
   UserIcon,
 } from "@heroicons/react/24/outline";
 import {
-  tabs,
   filters,
   parts,
   customPart,
@@ -59,8 +60,8 @@ function Dashboard({auth}) {
   const visibleTabs = tabs.filter((t) => !t.adminOnly || auth.isAdmin);
   const [modal, show] = useState(null);
   const [drawer, toggle] = useState(false);
-  const {view, change, list, isCurrent} = useStudyHistory(show, toggle);
-  const {tab, filter, course, query, grid, limit, id} =
+  const {view, change, list, isCurrent} = useStudyHistory(show, toggle, auth.isAdmin);
+  const {tab, filter, course, query, grid, page, id} =
     visibleTabs.some((t) => t.id === view.tab) ? view : home;
   const notes = tab === "notes",
     interview = tab === "interview";
@@ -125,6 +126,7 @@ function Dashboard({auth}) {
     // Keep personal posts in their existing order ahead of the guided lessons.
     results.sort((a, b) => (a.review?.index ?? -1) - (b.review?.index ?? -1));
   }
+  const pagination = paginate(results, page);
   function levelLabel(item) {
     if (!item.stage) return null;
     const label = reviewPart
@@ -173,8 +175,10 @@ function Dashboard({auth}) {
         if (isCurrent()) show(null);
       }
     }
-    if (target === tab) change({id: item.id});
-    else navigate(target, "all", item.id);
+    if (target === tab) {
+      const index = results.indexOf(item);
+      change({id: item.id, page: index < 0 ? page : pageForIndex(index)});
+    } else navigate(target, "all", item.id);
   }
   async function save(item) {
     if (!canEdit(item.kind)) return;
@@ -301,7 +305,7 @@ function Dashboard({auth}) {
               {heading}
             </strong>
             <span className="desc">
-              {interview && x.tags.length ? x.tags.join("  ·  ") : summary}
+              {interview ? x.highlights?.[0] || x.tags.join("  ·  ") : summary}
             </span>
             {!interview && (
               <small className="meta">
@@ -349,14 +353,19 @@ function Dashboard({auth}) {
           </button>
           <nav aria-label="주요 메뉴">
             {visibleTabs.map((t) => (
-              <button
+              <a
                 key={t.id}
+                href={t.path}
                 aria-current={t.id === tab ? "page" : undefined}
                 className={t.id === tab ? "selected" : ""}
-                onClick={() => navigate(t.id)}
+                onClick={event => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  navigate(t.id);
+                }}
               >
                 {t.name}
-              </button>
+              </a>
             ))}
           </nav>
           <label className="search">
@@ -368,8 +377,8 @@ function Dashboard({auth}) {
               value={query}
               onChange={(e) => {
                 change(
-                  {query: e.target.value, limit: 8, id: null},
-                  {push: id != null || !query}
+                  {query: e.target.value, page: 1, id: null},
+                  {push: id != null || !query || page > 1}
                 );
               }}
             />
@@ -390,7 +399,7 @@ function Dashboard({auth}) {
           />
         )}
         {tab === "glossary" ? (
-          <Glossary {...{query, filter, limit, change, navigate, drawer, toggle}} />
+          <Glossary {...{query, filter, page, change, navigate, drawer, toggle}} />
         ) : tab === "jobs" || tab === "resume" ? (
           <Career
             key={tab}
@@ -547,7 +556,7 @@ function Dashboard({auth}) {
                   </div>
                   {!notes && filter === "all" && (
                     <CoursePicker course={course} done={data.done}
-                      select={value => change({course: value, limit: 8}, {preserveScroll: true})} />
+                      select={value => change({course: value, page: 1}, {preserveScroll: true})} />
                   )}
                   {reviewPart && !query && (
                     <section className="course-picker" aria-label="카테고리 복습">
@@ -601,7 +610,7 @@ function Dashboard({auth}) {
                     )}
                   </div>
                   <div className={grid ? "grid" : "list"}>
-                    {results.slice(0, limit).map(card)}
+                    {pagination.items.map(card)}
                   </div>
                   {!results.length &&
                     !(notes && (memos.error || memos.loading)) && (
@@ -617,11 +626,7 @@ function Dashboard({auth}) {
                           : "아직 등록된 글이 없습니다."}
                       </p>
                     )}
-                  {results.length > limit && (
-                    <button className="more" onClick={() => change({limit: limit + 8}, {push: false})}>
-                      더 보기 <PlusIcon />
-                    </button>
-                  )}
+                  <Pagination pagination={pagination} change={change} />
                 </>
               )}
             </main>

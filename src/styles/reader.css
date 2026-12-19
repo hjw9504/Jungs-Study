@@ -157,3 +157,85 @@
   font: 14px "Pretendard Variable", sans-serif;
   fill: var(--text);
 }
+
+.lesson-outline {
+  margin-top: 1.4em;
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.outline-heading { margin-bottom: .5em; }
+.outline-heading h2 { font-size: 1.05em; }
+.outline-heading button { color: var(--blue); font-size: var(--ui); min-height: 40px; }
+.lesson-outline details {
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 0;
+  scroll-margin-top: 80px;
+}
+.lesson-outline summary {
+  display: flex;
+  align-items: baseline;
+  gap: .7em;
+  cursor: pointer;
+  list-style: none;
+  padding: .9em 0;
+  line-height: 1.55;
+  color: var(--heading);
+}
+.lesson-outline summary::-webkit-details-marker { display: none; }
+.lesson-outline summary::after {
+  content: "";
+  flex: none;
+  width: .42em;
+  height: .42em;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-.2em) rotate(45deg);
+  margin: 0 .3em 0 auto;
+}
+.lesson-outline details[open] > summary::after { transform: rotate(225deg); }
+.lesson-outline summary:hover, .lesson-outline details[open] > summary { color: var(--blue); }
+.lesson-outline summary > span {
+  flex: none;
+  background: var(--active);
+  color: var(--blue);
+  border-radius: .4em;
+  padding: .2em .55em;
+  font-size: .78em;
+  font-weight: 650;
+}
+.lesson-outline .stage-content { padding-bottom: 1em; }
+.lesson-outline .stage-badge, .lesson-tags, .lesson-outline .lab-box small {
+  color: var(--muted);
+  font-size: .85em;
+  font-weight: 500;
+}
+.lesson-outline ul { margin: .5em 0; padding-left: 1.25em; }
+.lesson-outline li { margin-bottom: .55em; }
+.lesson-outline li::marker { color: var(--blue); }
+.lesson-tags { margin: .6em 0 1.2em; }
+.lesson-outline .self-check p, .lesson-outline .cheat-card p {
+  background: var(--surface);
+  padding: .8em 1em;
+  margin: 0 0 .65em;
+  border-radius: 8px;
+}
+.lesson-outline .cheat-top { margin: 0; font-size: 1em; }
+.lesson-outline .cheat-area { display: block; font-size: .85em; margin: 0 0 .2em; }
+.lesson-outline .security-lab, .lesson-outline .ref-line { margin-block: 1em; }
+.lesson-outline .diagram { overflow-x: auto; }
+
+.case-study { margin: 1.4em 0 1em; }
+.case-study h2 { font-size: 1em; color: var(--blue); }
+.case-study pre {
+  padding: 1em;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.case-study p { font-weight: 600; }

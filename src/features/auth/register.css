@@ -1,0 +1,63 @@
+.signin .signup { width: min(408px, 100%); }
+.signup h2 { color: var(--heading); font-size: 1.3rem; margin-bottom: 4px; }
+.signin .signup > p { font-size: var(--ui); margin-bottom: 22px; }
+.signup-steps {
+  display: flex;
+  gap: 8px;
+  margin: 24px 0;
+  font-size: var(--caption);
+  color: var(--muted);
+}
+.signup-steps span {
+  flex: 1;
+  border-top: 3px solid var(--line);
+  padding-top: 7px;
+}
+.signup-steps [aria-current] { border-color: var(--blue); color: var(--blue); font-weight: 650; }
+.signup .agreements { gap: 6px; }
+.signup .agreements label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.agreements input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--blue);
+}
+.signup .agreements .agree-all {
+  background: var(--surface);
+  border-radius: 10px;
+  font-weight: 650;
+  padding: 15px 12px;
+  margin-bottom: 6px;
+}
+.agreements .line { padding-left: 12px; gap: 8px; }
+.agreements .line button { flex: none; padding: 0 12px; color: var(--blue); font-size: var(--caption); }
+.agreements p {
+  white-space: pre-wrap;
+  max-height: 12rem;
+  overflow: auto;
+  padding: 14px;
+  font-size: var(--caption);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.signin .agreements .primary { margin-top: 14px; }
+.signup-field { display: grid; gap: 6px; min-width: 0; }
+.signup-row { display: grid; grid-template-columns: minmax(0, 1fr) 6.1rem; gap: 8px; }
+.signup-row button { background: var(--active); color: var(--blue); font-size: var(--ui); }
+.signup-row button:enabled:hover { box-shadow: inset 0 0 0 1px var(--blue); }
+.signup-row input:disabled { color: var(--muted); background: var(--surface); }
+.auth-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: var(--ui);
+}
+.signin .auth-switch :is(a, button) { color: var(--blue); font-weight: 650; min-height: 44px; }
+.auth-switch :is(a, button):hover { text-decoration: underline; }
+.signin .auth-success { color: var(--success); }

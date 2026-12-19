@@ -19,20 +19,15 @@ import {
   Squares2X2Icon,
   AcademicCapIcon,
   CommandLineIcon,
+  LightBulbIcon,
 } from "@heroicons/react/24/outline";
 import {stages, additions, securityAdditions} from "./data/curriculum";
 import {reviews, reviewLevels} from "./data/review";
 import {labs} from "./data/security";
+import {cases} from "./data/cases";
+import {highlights} from "./data/highlights";
 import topics from "./data/interview.json";
 
-export const tabs = [
-  { id: "blog", name: "공부 기록" },
-  { id: "interview", name: "기술면접 백과" },
-  { id: "jobs", name: "채용 공고", adminOnly: true },
-  { id: "resume", name: "이력서 준비", adminOnly: true },
-  { id: "glossary", name: "개발 용어" },
-  { id: "notes", name: "내 메모" },
-];
 export const filters = [
   { id: "all", name: "전체 글", icon: Squares2X2Icon },
   { id: "saved", name: "북마크", icon: BookmarkIcon },
@@ -53,6 +48,7 @@ export const parts = [
   ["ops", "장애 대응 · 트러블슈팅", WrenchScrewdriverIcon, 0],
   ["msa", "분산 시스템 · MSA", ServerStackIcon, 5],
   ["arch", "소프트웨어 아키텍처", CubeIcon, 3],
+  ["ai", "AI Native Engineer", LightBulbIcon, 5],
   ["practice", "개발 실무 · 기술 리딩", CommandLineIcon, 1],
 ].map(([id, name, icon, color]) => ({
   id: "sec-" + id, name, icon, color,
@@ -81,6 +77,10 @@ function articles(rows) {
 
 const byId = new Map([
   ...topics,
+  ...cases.map(item => ({
+    ...item,
+    text: [...item.sections, item.sample, item.question, item.answer].join(" "),
+  })),
   ...articles([...additions, ...securityAdditions]),
 ].map(topic => [topic.id, topic]));
 
@@ -92,12 +92,14 @@ export const lessons = stages.flatMap(stage => stage.ids.map(id => {
   const topic = byId.get(id);
   const review = reviewById.get(id);
   const examples = labs[id] || [];
+  const summary = topic.highlights || highlights[id];
   const searchable = examples.flatMap(lab => [
     lab.name, ...lab.flow.flat(), lab.request, lab.browser, lab.lang, lab.code, lab.check,
   ]);
   return {
     ...topic, part: review.part, review, stage, examples,
-    searchText: [stage.name, stage.years, ...searchable].join(" "),
+    highlights: summary,
+    searchText: [stage.name, stage.years, ...summary, ...searchable].join(" "),
     tags: id === "10.5" ? ["OAuth 2.0", ...topic.tags] : topic.tags,
   };
 }));

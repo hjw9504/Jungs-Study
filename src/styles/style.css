@@ -94,14 +94,14 @@ nav {
   overflow-x: auto;
   scrollbar-width: none;
 }
-nav button {
+nav a {
   flex: none;
   font-weight: 500;
   color: var(--muted);
   position: relative;
   white-space: nowrap;
 }
-nav button:hover,
+nav a:hover,
 nav .selected {
   color: var(--heading);
 }
@@ -115,13 +115,12 @@ nav .selected::after {
   background: var(--blue);
   height: 2px;
 }
-nav button:focus-visible {
+nav a:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
 .search,
 .login,
-.more,
 .actions button {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -445,7 +444,33 @@ h2 em {
 .grid .thumb + .summary .label {
   margin-right: 0;
 }
-.more,
+.pagination {
+  margin: 32px auto;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.pagination > div {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+  gap: clamp(1px, .5vw, 6px);
+}
+.pagination button {
+  width: 40px;
+  min-width: 0;
+  height: 40px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.pagination svg { width: 18px; height: 18px; }
+.pagination button:disabled { cursor: default; opacity: .35; }
+.pagination button:enabled:hover { background: var(--surface); }
+.pagination button[aria-current="page"] {
+  background: var(--active);
+  color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
 .empty {
   margin: 32px auto;
   display: flex;
@@ -860,3 +885,66 @@ aside>.mobile{justify-content:end}
 [data-theme="dark"] .tone4 { --ink: #9cdc98; --bg: #233e35; }
 [data-theme="dark"] .tone5 { --ink: #aebaff; --bg: #29345b; }
 [data-theme="dark"] [role="alert"] { color: #ff9eaa; }
+
+.resume-excerpt {
+  max-height: 5.1em;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+dialog:has(.resume-detail), dialog:has(form .resume-body) { width: min(740px, 94vw); }
+.resume-detail { overflow-wrap: anywhere; }
+.resume-detail h2 { margin: 12px 0; }
+.resume-detail .plain { padding: 0; white-space: pre-wrap; line-height: 1.8; }
+.resume-body { min-height: min(35vh, 380px); }
+
+.resume-excerpt a, .resume-detail .plain a {
+  display: inline;
+  color: var(--blue);
+  margin: 0;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+  overflow-wrap: anywhere;
+}
+.resume-excerpt a svg, .resume-detail .plain a svg {
+  width: .9em;
+  height: .9em;
+  margin-left: .15em;
+  vertical-align: baseline;
+}
+
+.not-found { text-align: center; }
+.not-found .brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--heading);
+}
+.not-found .error-code {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-block: 36px 24px;
+  color: var(--blue);
+}
+.error-code::before, .error-code::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.error-code strong {
+  font: 650 clamp(5rem, 20vw, 7rem)/1 "JetBrains Mono Variable", monospace;
+  letter-spacing: -.06em;
+  padding-right: .06em;
+}
+.not-found h1 {
+  justify-content: center;
+  font-size: clamp(1.25rem, 5vw, 1.5rem);
+  color: var(--heading);
+  letter-spacing: -.03em;
+}
+.not-found p { font-size: var(--ui); text-wrap: balance; }
+.not-found .primary { min-height: 46px; padding-inline: 22px; }
+.not-found .primary svg { width: 18px; height: 18px; }

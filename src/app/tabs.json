@@ -1,0 +1,8 @@
+[
+  {"id": "blog", "path": "/", "name": "공부 기록"},
+  {"id": "interview", "path": "/interview", "name": "기술면접 백과"},
+  {"id": "jobs", "path": "/career", "name": "채용 공고", "adminOnly": true},
+  {"id": "resume", "path": "/profile", "name": "이력서 준비", "adminOnly": true},
+  {"id": "glossary", "path": "/glossary", "name": "개발 용어"},
+  {"id": "notes", "path": "/memo", "name": "내 메모"}
+]

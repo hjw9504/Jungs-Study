@@ -1,3 +1,4 @@
+import {useMemo, useRef, useState} from "react";
 import Sequence from "./Sequence";
 import {stages} from "./data/curriculum";
 import {lessons} from "./library";
@@ -30,22 +31,89 @@ export function CoursePicker({course, select, done}) {
   );
 }
 
-const headings = ["핵심 · 개념 복습", "실무 · 적용 방법", "심화 · 설계와 판단"];
 const levels = ["basic", "mid", "adv"];
+const labels = ["기초", "실무", "심화"];
+
+// Only the bundled guide contains HTML. Keep inline markup, code and diagrams intact.
+function prepareLesson(lesson) {
+  const template = document.createElement("template");
+  template.innerHTML = lesson.html || "";
+  const body = template.content;
+  for (const paragraph of body.querySelectorAll(".stage-box > p:not(.note)")) {
+    if (paragraph.childElementCount) continue;
+    paragraph.replaceWith(points(paragraph.textContent));
+  }
+  const sections = Array.from(body.querySelectorAll(".stage-box"), section => {
+    section.remove();
+    return section.innerHTML;
+  });
+  for (const card of body.querySelectorAll(".cheat-card")) {
+    const summary = document.createElement("summary");
+    summary.append(card.querySelector(".cheat-top"));
+    const details = document.createElement("details");
+    details.className = "cheat-card";
+    details.append(summary, ...card.childNodes);
+    card.replaceWith(details);
+  }
+  const question = body.querySelector(".qna-box");
+  if (question) {
+    const [prompt, ...answer] = question.innerHTML.split(" → ");
+    if (answer.length) {
+      const check = document.createElement("details");
+      check.className = "self-check";
+      check.innerHTML = `<summary><strong>${prompt}</strong></summary><p>→ ${answer.join(" → ")}</p>`;
+      question.replaceWith(check);
+    }
+  }
+  return {
+    sections: lesson.sections?.map(text => points(text).outerHTML) || sections,
+    rest: template.innerHTML,
+  };
+}
+
+function points(text) {
+  const list = document.createElement("ul");
+  for (const sentence of text.trim().split(/(?<=다\.)\s+/)) {
+    const item = document.createElement("li");
+    item.textContent = sentence;
+    list.append(item);
+  }
+  return list;
+}
 
 export function LessonBody({lesson}) {
+  const {sections, rest} = useMemo(() => prepareLesson(lesson), [lesson]);
+  const container = useRef(null);
+  const [expanded, setExpanded] = useState(false);
+
+  function toggleAll() {
+    for (const item of container.current.querySelectorAll("details")) {
+      item.open = !expanded;
+    }
+    setExpanded(!expanded);
+  }
+
+  function syncToggle() {
+    setExpanded(!container.current.querySelector("details:not([open])"));
+  }
+
   return (
-    <>
-      {lesson.html && <div dangerouslySetInnerHTML={{__html: lesson.html}} />}
-      {lesson.sections?.map((paragraph, i) => (
-        <section className={"stage-box stage-" + levels[i]} key={headings[i]}>
-          <h2 className="stage-badge">{headings[i]}</h2>
-          <p>{paragraph}</p>
-        </section>
+    <div className="lesson-outline" ref={container} onToggleCapture={syncToggle}>
+      <div className="line outline-heading">
+        <h2>{lesson.highlights ? "세 줄 요약" : "주제별 비교"}</h2>
+        <button onClick={toggleAll}>{expanded ? "전체 접기" : "전체 펼치기"}</button>
+      </div>
+      {sections.map((html, i) => (
+        <details className={"stage-box stage-" + levels[i]} key={levels[i]}>
+          <summary><span>{labels[i]}</span><strong>{lesson.highlights[i]}</strong></summary>
+          <div className="stage-content" dangerouslySetInnerHTML={{__html: html}} />
+        </details>
       ))}
+      {lesson.tags?.length > 0 && <p className="lesson-tags">{lesson.tags.join(" · ")}</p>}
+      {rest && <div dangerouslySetInnerHTML={{__html: rest}} />}
       {lesson.examples?.map(lab => (
-        <section className="security-lab" key={lab.name}>
-          <h2>{lab.name}</h2>
+        <details className="security-lab" key={lab.name}>
+          <summary><span>실습</span><strong>{lab.name}</strong></summary>
           <Sequence lab={lab} />
           <ol className="sequence" aria-label="요청과 응답 시퀀스">
             {lab.flow.map(([from, to, message], i) => (
@@ -62,15 +130,27 @@ export function LessonBody({lesson}) {
           <p className="ref-line">참고 문서 · {lab.refs.map(([name, url]) => (
             <a key={url} href={url} target="_blank" rel="noreferrer">{name}</a>
           ))}</p>
-        </section>
+        </details>
       ))}
+      {lesson.sample && (
+        <section className="case-study">
+          <h2>실전 연습 · 가상 사례</h2>
+          <pre tabIndex={0}>{lesson.sample}</pre>
+          <p>{lesson.question}</p>
+        </section>
+      )}
       {lesson.question && (
         <details className="self-check">
-          <summary>{lesson.question}</summary>
+          <summary>{lesson.sample ? "답변 예시와 판단 근거" : lesson.question}</summary>
           <p>{lesson.answer}</p>
         </details>
       )}
-    </>
+      {lesson.ref && (
+        <p className="ref-line">
+          더 읽기 · <a href={lesson.ref[1]} target="_blank" rel="noreferrer">{lesson.ref[0]}</a>
+        </p>
+      )}
+    </div>
   );
 }
 
