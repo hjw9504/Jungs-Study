@@ -40,3 +40,15 @@ test("every outline retains the full lesson and all review comparisons", () => {
   }
   act(() => root.unmount());
 });
+
+test("every lesson can be practiced with a hidden answer", () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  for (const lesson of lessons) {
+    act(() => root.render(<LessonBody key={lesson.id} lesson={lesson} quiz />));
+    expect(host.querySelector(".case-study > p").textContent.trim()).toBeTruthy();
+    expect(host.querySelector(".self-check p").textContent.trim()).toBeTruthy();
+    expect(host.querySelector(".self-check").open).toBe(false);
+  }
+  act(() => root.unmount());
+});

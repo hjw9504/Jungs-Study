@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 164" fill="none">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1" fill="#92c3ff" opacity=".35"/>
+    </pattern>
+    <linearGradient id="editor" x2="1" y2="1">
+      <stop stop-color="#274b76"/><stop offset="1" stop-color="#132840"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="164" fill="url(#dots)"/>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <rect x="39" y="18" width="206" height="127" rx="12" fill="url(#editor)" stroke="#82b6f5" stroke-width="1.6"/>
+    <path d="M40 42h204" stroke="#82b6f5"/>
+    <circle cx="54" cy="30" r="3" fill="#55e2c0"/>
+    <circle cx="65" cy="30" r="3" fill="#ffcd76"/>
+    <circle cx="76" cy="30" r="3" fill="#ff929a"/>
+    <text x="94" y="34" font-family="monospace" font-size="12" fill="#d2e7ff">jobs.ts</text>
+    <path d="M216 26h15m-15 5h10" stroke="#92c3ff" stroke-width="2"/>
+    <rect x="52" y="53" width="178" height="26" rx="6" fill="#10253f" stroke="#588dcc"/>
+    <path d="m63 61 5 5-5 5m9 0h6" stroke="#55e2c0" stroke-width="2"/>
+    <text x="86" y="70" fill="#e1efff" font-family="monospace" font-size="13">backend</text>
+    <path d="M146 60v12" stroke="#55e2c0" stroke-width="2"/>
+    <g stroke-width="4">
+      <path d="M59 94h6m-6 16h6m-6 16h6" stroke="#55e2c0"/>
+      <path d="M77 94h35m-35 16h54m-54 16h26" stroke="#8fc4ff"/>
+      <path d="M122 94h29m-10 16h23m-51 16h18" stroke="#facc7a"/>
+    </g>
+    <path d="m247 120 30 29" stroke="#163353" stroke-width="16"/>
+    <path d="m247 120 30 29" stroke="#83baff" stroke-width="11"/>
+    <circle cx="222" cy="94" r="39" fill="#112640" stroke="#163353" stroke-width="9"/>
+    <circle cx="222" cy="94" r="39" stroke="#57e4c4" stroke-width="5"/>
+    <path d="M195 82q5-12 19-16" stroke="#5282ab" stroke-width="3"/>
+    <path d="m210 86-9 8 9 8m24-16 9 8-9 8" stroke="#e4f3ff" stroke-width="4"/>
+    <path d="m226 81-8 26" stroke="#55e2c0" stroke-width="4"/>
+    <path d="M268 37h14m-7-7v14M17 105h10m-5-5v10" stroke="#76aff6" stroke-width="2.5"/>
+  </g>
+</svg>

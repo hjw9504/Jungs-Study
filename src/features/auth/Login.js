@@ -76,8 +76,7 @@ export default function Login({login, message, socialSignup, needsEmailVerify, v
         <section aria-label="이메일 인증">
           <h1><img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />Jungs Tech</h1>
           <p>관리자 2차 인증</p>
-          <form onSubmit={submitVerify} autoComplete="off">
-            <input type="password" style={{display:"none"}} tabIndex={-1} aria-hidden="true" readOnly />
+          <form key="email-verification" onSubmit={submitVerify}>
             <p style={{fontSize: "0.9rem", color: "var(--text-secondary, #888)", marginBottom: "0.5rem"}}>
               hjw9504@naver.com으로 인증 코드를 발송했습니다.
             </p>
@@ -86,7 +85,7 @@ export default function Login({login, message, socialSignup, needsEmailVerify, v
               <input
                 required
                 name="code"
-                autoComplete="off"
+                autoComplete="one-time-code"
                 placeholder="인증 코드 입력"
                 autoFocus
               />
@@ -119,7 +118,7 @@ export default function Login({login, message, socialSignup, needsEmailVerify, v
       <section aria-label="로그인">
         <h1><img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />Jungs Tech</h1>
         <p>백엔드 개발 노트와 기술면접 백과</p>
-        <form onSubmit={submit}>
+        <form key="credentials" onSubmit={submit}>
           {registeredId && <small className="auth-success" role="status">회원가입이 완료되었습니다. 로그인해 주세요.</small>}
           <label>
             아이디

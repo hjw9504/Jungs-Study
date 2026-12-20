@@ -14,8 +14,8 @@ function opening(row) {
   };
 }
 
-export async function requestCareer(token, method, id, draft) {
-  const headers = { Authorization: "Bearer " + token };
+export async function requestCareer(authFetch, method, id, draft) {
+  const headers = {};
   const options = { method, headers, cache: "no-store" };
   if (draft) {
     headers["Content-Type"] = "application/json";
@@ -28,7 +28,7 @@ export async function requestCareer(token, method, id, draft) {
     });
   }
   const path = id == null ? "" : "/" + encodeURIComponent(id);
-  const response = await fetch("/api/my-career" + path, options).catch(() => {
+  const response = await authFetch("/api/my-career" + path, options).catch(() => {
     throw Error("채용 공고 서버에 연결할 수 없습니다.");
   });
   const json = await response.json().catch(() => null);
@@ -49,7 +49,7 @@ export async function requestCareer(token, method, id, draft) {
   return opening(json.result_data);
 }
 
-export function useRecords(token, request, enabled = true) {
+export function useRecords(authFetch, request, enabled = true) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -59,7 +59,7 @@ export function useRecords(token, request, enabled = true) {
     let active = true;
     setLoading(true);
     setError("");
-    request(token, "GET")
+    request(authFetch, "GET")
       .then((list) => {
         if (active) setRows(list);
       })
@@ -72,7 +72,7 @@ export function useRecords(token, request, enabled = true) {
     return () => {
       active = false;
     };
-  }, [token, revision, request, enabled]);
+  }, [authFetch, revision, request, enabled]);
 
   function changed(id, row) {
     setRows((previous) => {

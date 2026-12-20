@@ -34,6 +34,19 @@ import Reader, {readingSize} from "./Reader";
 import ThemeToggle, {initializeGuide, useTheme} from "../../components/ThemeToggle";
 import guide from "./data/guide.json";
 
+const intervals = {모름: 1, 애매함: 3, 이해함: 7};
+
+function inCourse(item, course, rating) {
+  switch (course) {
+    case "all": return true;
+    case "labs": return item.examples?.length;
+    case "mock": return item.title.includes("모의 면접") && item.stage;
+    case "weak": return rating && rating.label !== "이해함";
+    case "due": return rating?.due <= Date.now();
+    default: return item.stage?.name === course;
+  }
+}
+
 const empty = {items: [], folders: [], saved: [], done: []};
 export default function Study({auth}) {
   if (new URLSearchParams(window.location.search).has("guide"))
@@ -74,7 +87,7 @@ function Dashboard({auth}) {
           (link) => link.sourceId === id
         )
     );
-  const memos = useMemoList(auth.token, showMemos);
+  const memos = useMemoList(auth.authFetch, showMemos);
   const folders = [...parts, ...data.folders.map(customPart)];
   const noteFolders = [...folders, matrix];
   for (const {category} of memos.rows) {
@@ -104,10 +117,11 @@ function Dashboard({auth}) {
   const matches = (x, f) =>
     f === "all" || (f === "saved" ? data.saved.includes(x.id) : x.part === f);
   const searchTerm = query.trim().toLowerCase().replace(/oauth(?=2)/g, "oauth ");
+  const ratings = data.ratings || {};
   const results = all.filter(
     (x) =>
       matches(x, filter) &&
-      (course === "all" || (course === "labs" ? x.examples?.length : x.stage?.name === course)) &&
+      inCourse(x, course, ratings[x.id]) &&
       [
         x.title,
         x.text,
@@ -134,8 +148,23 @@ function Dashboard({auth}) {
       : item.stage.name + " · " + item.stage.years;
     return <small className="level">{label}</small>;
   }
-  const position = current?.stage ? results.indexOf(current) : -1;
-  const nextLesson = position >= 0 ? results[position + 1] : null;
+  const pool = results.filter(item => item.stage);
+  const position = pool.indexOf(current);
+  const previous = pool[position - 1];
+  const nextLesson = position >= 0 ? pool[position + 1] : null;
+  const nextPart = reviewPart && !query && position === pool.length - 1
+    ? parts[parts.indexOf(reviewPart) + 1] : null;
+  function randomQuestion() {
+    const options = pool.filter(item => item !== current);
+    const item = options[Math.floor(Math.random() * options.length)];
+    if (item) change({id: item.id, quiz: true, page: pageForIndex(results.indexOf(item))});
+  }
+  function rate(label) {
+    const due = new Date();
+    due.setDate(due.getDate() + intervals[label]);
+    due.setHours(0, 0, 0, 0);
+    update({ratings: {...ratings, [current.id]: {label, due: due.getTime()}}});
+  }
   const title = [...filters, ...categories].find((p) => p.id === filter)?.name;
   function update(patch) {
     const next = {...data, ...patch};
@@ -161,7 +190,7 @@ function Dashboard({auth}) {
     if (item.memoId != null) {
       show("pending");
       try {
-        const row = await requestMemo(auth.token, "GET", item.memoId);
+        const row = await requestMemo(auth.authFetch, "GET", item.memoId);
         if (!isCurrent()) return;
         toNote(row, noteFolders, data.memoLinks);
         memos.refreshRow(row);
@@ -177,7 +206,7 @@ function Dashboard({auth}) {
     }
     if (target === tab) {
       const index = results.indexOf(item);
-      change({id: item.id, page: index < 0 ? page : pageForIndex(index)});
+      change({id: item.id, quiz: false, page: index < 0 ? page : pageForIndex(index)});
     } else navigate(target, "all", item.id);
   }
   async function save(item) {
@@ -186,7 +215,7 @@ function Dashboard({auth}) {
       const category = noteFolders.find((p) => p.id === item.part)?.name;
       const fields = {title: item.title, category, body: item.text};
       const method = item.memoId == null ? "POST" : "PUT";
-      let row = await requestMemo(auth.token, method, item.memoId, fields);
+      let row = await requestMemo(auth.authFetch, method, item.memoId, fields);
       if (method === "PUT" && row == null) row = {...fields, id: item.memoId};
       const legacy = item.id && item.memoId == null;
       const note = toNote(row, noteFolders, data.memoLinks);
@@ -223,7 +252,7 @@ function Dashboard({auth}) {
     if (server) {
       show("pending");
       try {
-        await requestMemo(auth.token, "DELETE", current.memoId);
+        await requestMemo(auth.authFetch, "DELETE", current.memoId);
         memos.changed(current.memoId);
       } catch (err) {
         if (isCurrent()) window.alert(err.message);
@@ -301,6 +330,7 @@ function Dashboard({auth}) {
             {data.done.includes(x.id) && (
               <small className="done">✓ 학습 완료</small>
             )}
+            {x.stage && ratings[x.id] && <small className="level">{ratings[x.id].label}</small>}
             <strong>
               {heading}
             </strong>
@@ -408,7 +438,7 @@ function Dashboard({auth}) {
               {filter: stage === "전체" ? "all" : stage},
               {preserveScroll: true}
             )}
-            token={auth.token}
+            authFetch={auth.authFetch}
             {...{tab, data, update, drawer, toggle, query, navigate}}
           />
         ) : (
@@ -513,15 +543,47 @@ function Dashboard({auth}) {
                       메모 · {x.title}
                     </button>
                   ))}
+                  {current.stage && current.review.index === 0 && !view.quiz && (
+                    <p className="study-before">{partOf(current).before}</p>
+                  )}
                   {current.kind ? (
                     <p className="plain">{current.text}</p>
                   ) : (
-                    <LessonBody lesson={current} />
+                    <LessonBody lesson={current} quiz={view.quiz} />
                   )}
-                  {nextLesson?.stage && (
+                  {current.stage && (
+                    <section className="study-review" aria-label="이해도와 복습">
+                      <strong>답을 보지 않고 설명할 수 있나요?</strong>
+                      <p>30초로 핵심을 말한 뒤, 1분 안에 예시와 선택 이유를 덧붙여 보세요.</p>
+                      {current.review.index === partOf(current).order.length - 1 && (
+                        <p>파트 마무리 질문 · {partOf(current).question}</p>
+                      )}
+                      <div role="group" aria-label="이해도">
+                        {Object.entries(intervals).map(([label, days]) => (
+                          <button key={label} aria-pressed={ratings[id]?.label === label}
+                            onClick={() => rate(label)}>{label} · {days}일 뒤</button>
+                        ))}
+                      </div>
+                      {ratings[id] && <p role="status">다음 복습일 {new Date(ratings[id].due).toLocaleDateString("ko-KR")}</p>}
+                      {view.quiz && pool.some(item => item !== current) && (
+                        <button className="link" onClick={randomQuestion}>다른 랜덤 질문</button>
+                      )}
+                    </section>
+                  )}
+                  {previous && <button className="prev-lesson" onClick={() => read(previous)}>
+                    ← 이전 글 · {previous.title}
+                  </button>}
+                  {nextLesson && (
                     <button className="next-lesson" onClick={() => read(nextLesson)}>
                       다음 글 · {nextLesson.title} →
                     </button>
+                  )}
+                  {nextPart && current.stage && (
+                    <button className="next-lesson" onClick={() => {
+                      const posts = personal.filter(item => item.part === nextPart.id);
+                      change({filter: nextPart.id, id: nextPart.order[0].id, quiz: false,
+                        page: pageForIndex(posts.length)});
+                    }}>다음 파트 · {nextPart.name} →</button>
                   )}
                 </Reader>
               ) : (
@@ -555,7 +617,7 @@ function Dashboard({auth}) {
                     <img src={process.env.PUBLIC_URL + "/pipeline.svg"} alt="" />
                   </div>
                   {!notes && filter === "all" && (
-                    <CoursePicker course={course} done={data.done}
+                    <CoursePicker course={course} done={data.done} pool={pool} random={randomQuestion} read={read}
                       select={value => change({course: value, page: 1}, {preserveScroll: true})} />
                   )}
                   {reviewPart && !query && (
@@ -567,7 +629,8 @@ function Dashboard({auth}) {
                           {" / "}{reviewPart.order.length} 완료
                         </small>
                       </div>
-                      <p>{reviewPart.question}</p>
+                      <p>{reviewPart.before}</p>
+                      <p>파트를 마치면 답해 보세요. {reviewPart.question}</p>
                     </section>
                   )}
                   <div className="line heading">
@@ -617,6 +680,8 @@ function Dashboard({auth}) {
                       <p className="empty">
                         {query
                           ? "검색 결과가 없습니다."
+                          : course === "due" ? "오늘 복습할 글이 없습니다."
+                          : course === "weak" ? "다시 볼 글이 없습니다."
                           : filter === "saved"
                           ? "북마크한 항목이 없습니다."
                           : notes

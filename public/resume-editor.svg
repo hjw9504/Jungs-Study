@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 164" fill="none">
+  <defs>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1" fill="#92c3ff" opacity=".35"/>
+    </pattern>
+    <linearGradient id="editor" x2="1" y2="1">
+      <stop stop-color="#274b76"/><stop offset="1" stop-color="#132840"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="164" fill="url(#dots)"/>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <rect x="27" y="18" width="184" height="122" rx="12" fill="url(#editor)" stroke="#82b6f5" stroke-width="1.6"/>
+    <path d="M28 42h182" stroke="#82b6f5"/>
+    <circle cx="42" cy="30" r="3" fill="#55e2c0"/>
+    <circle cx="53" cy="30" r="3" fill="#ffcd76"/>
+    <circle cx="64" cy="30" r="3" fill="#ff929a"/>
+    <g font-family="monospace" font-size="12">
+      <text x="80" y="34" fill="#d2e7ff">resume.md</text>
+      <text x="42" y="67" fill="#55e2c0" font-size="16" font-weight="bold">#</text>
+      <text x="60" y="67" fill="#eff8ff" font-size="14">Developer</text>
+      <text x="42" y="89" fill="#55e2c0" font-weight="bold">##</text>
+      <text x="64" y="89" fill="#99ccff">Projects</text>
+    </g>
+    <g stroke-width="3.5">
+      <path d="M45 104h5m-5 15h5" stroke="#55e2c0"/>
+      <path d="M61 104h34m-34 15h54" stroke="#8fc4ff"/>
+      <path d="M105 104h32m-12 15h18" stroke="#ffcd76"/>
+    </g>
+    <path d="M150 56h22m-6-6 6 6-6 6" stroke="#55e2c0" stroke-width="2.5"/>
+    <g transform="rotate(5 231 88)">
+      <path d="M188 26h71l22 22v93q0 8-8 8h-85q-8 0-8-8V34q0-8 8-8Z" fill="#eef6ff" stroke="#659fea" stroke-width="2"/>
+      <path d="M259 26v16q0 6 6 6h16" fill="#bedcff" stroke="#659fea" stroke-width="2"/>
+      <circle cx="207" cy="57" r="15" fill="#244972"/>
+      <path d="m202 53-4 4 4 4m10-8 4 4-4 4m-3-10-4 12" stroke="#61f0d0" stroke-width="2"/>
+      <path d="M232 56h27M196 86h33" stroke="#274b76" stroke-width="5"/>
+      <path d="M232 65h17M196 98h46m-46 12h58m-58 12h36" stroke="#8eafd4" stroke-width="4"/>
+    </g>
+    <circle cx="269" cy="126" r="21" fill="#55e2c0" stroke="#173557" stroke-width="3"/>
+    <path d="m259 126 7 7 13-15" stroke="#173557" stroke-width="4"/>
+    <path d="M284 23h12m-6-6v12M12 98h8m-4-4v8" stroke="#76aff6" stroke-width="2.5"/>
+  </g>
+</svg>

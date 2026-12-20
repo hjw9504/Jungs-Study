@@ -1,5 +1,5 @@
 import {loginDestination, loginRoute, normalizeLocation, routeAt} from "../../app/routes";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 const fields = {
   accessToken: "access_token", refreshToken: "refresh_token",
@@ -42,13 +42,14 @@ async function post(path, data, headers = {}) {
     const json = await response.json();
     if (json.error_code === 0) return json.result_data;
   }
-  throw Error(postErrors[path] ?? expired);
+  throw Object.assign(Error(postErrors[path] ?? expired), { status: response.status });
 }
 
 export async function checkUserId(id) {
   const params = new URLSearchParams({ user_id: id });
   const response = await fetch("/api/user/check/userId?" + params, {
     method: "GET", cache: "no-store",
+    headers: { "Content-Type": "application/json" },
   });
   const json = response.ok && await response.json();
   if (json.error_code !== 0 || typeof json.result_data !== "boolean")
@@ -134,21 +135,112 @@ function makeSession(data) {
     throw Error(expired);
   return { token, user, expires, role: data.role };
 }
-function persist(data) {
+function clearSession() {
+  Object.keys(fields).forEach(key => save(key, "", 0));
+}
+
+function persist(data, renewing = false) {
   const session = makeSession(data);
-  for (const [key, field] of Object.entries(fields)) save(key, data[field] ?? "");
+  const accessAge = Math.ceil((session.expires - Date.now()) / 1000);
+  const refresh = data.refresh_token;
+  const exp = claims(refresh).exp;
+  const fallback = Number(process.env.REACT_APP_REFRESH_MAX_AGE) || 14 * 86400;
+  const refreshAge = !refresh ? 0 : Number.isFinite(exp)
+    ? Math.max(0, Math.floor(exp - Date.now() / 1000)) : fallback;
+  save("accessToken", session.token, accessAge);
+  // An unchanged RT keeps its original cookie deadline.
+  if (!renewing || (refresh && refresh !== cookie("refreshToken")))
+    save("refreshToken", refresh ?? "", refreshAge);
+  for (const [key, field] of Object.entries(fields)) {
+    if (key === "accessToken" || key === "refreshToken") continue;
+    save(key, data[field] ?? "", Math.max(accessAge, refreshAge));
+  }
   return session;
 }
-function matches(session) {
-  return cookie("accessToken") === session.token && cookie("memberId") === session.user;
+
+// Each login owns its requests so a late response cannot revive a logged-out session.
+function sessionClient(initial, owner, setSession, setError) {
+  let current = initial;
+  let pendingRefresh;
+  const client = { authFetch, refresh, check, publish };
+  owner.current = client;
+
+  function publish() {
+    setSession({ ...current, client });
+  }
+  function matches() {
+    const token = cookie("accessToken");
+    return owner.current === client && cookie("memberId") === current.user &&
+      (!token || token === current.token);
+  }
+  function end(clear = false) {
+    if (owner.current !== client) return;
+    if (clear && matches()) clearSession();
+    owner.current = null;
+    setSession(null);
+    setError(expired);
+  }
+  async function renew(rt) {
+    try {
+      const data = await post("token/refresh", { member_id: current.user }, { "x-refresh-token": rt });
+      if (!matches() || cookie("refreshToken") !== rt) return end();
+      if (!data?.access_token || String(data.member_id ?? current.user) !== current.user)
+        return end(true);
+      current = persist({
+        member_id: current.user, role: current.role, name: cookie("name"), user_id: cookie("userId"),
+        ...data, refresh_token: data.refresh_token || rt,
+      }, true);
+      publish();
+      return current;
+    } catch (err) {
+      end(cookie("refreshToken") === rt && [401, 403].includes(err.status));
+    }
+  }
+  function refresh() {
+    if (!matches()) return end();
+    if (pendingRefresh) return pendingRefresh;
+    const rt = cookie("refreshToken");
+    if (!rt) return end(true);
+    pendingRefresh = renew(rt).finally(() => { pendingRefresh = null; });
+    return pendingRefresh;
+  }
+  function check() {
+    if (!matches()) return end();
+    if (!cookie("accessToken") || current.expires <= Date.now()) return refresh();
+  }
+  async function authFetch(url, options) {
+    const send = () => fetch(url, {
+      ...options, headers: { ...options.headers, Authorization: "Bearer " + current.token },
+    });
+    await check();
+    if (!matches()) throw Error(expired);
+    const sent = current;
+    const response = await send();
+    if (response.status !== 401 || !matches()) return response;
+    if (sent === current) {
+      if (!cookie("refreshToken")) return response;
+      await refresh();
+    }
+    if (!matches()) return response;
+    const retry = current;
+    const result = await send();
+    if (result.status === 401 && retry === current) end(true);
+    return result;
+  }
+  return client;
 }
 
 export function useAuth() {
+  const owner = useRef(null);
   const [session, setSession] = useState(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
   const [pendingAdmin, setPendingAdmin] = useState(null);
   const [pendingSignup, setPendingSignup] = useState(null);
+
+  function signIn(data) {
+    sessionClient(persist(data), owner, setSession, setError).publish();
+  }
 
   async function registerSocial(name, email) {
     const { body, expires } = pendingSignup;
@@ -161,7 +253,7 @@ export function useAuth() {
     if (result === false) throw Error(postErrors["user/idp/register"]);
     try {
       const user = await post("user/idp/login", body);
-      setSession(persist(user));
+      signIn(user);
       setError("");
     } catch {
       setError("회원가입은 완료되었습니다. 간편 로그인을 다시 시도해 주세요.");
@@ -171,7 +263,8 @@ export function useAuth() {
   }
 
   function logout() {
-    Object.keys(fields).forEach(key => save(key, "", 0));
+    owner.current = null;
+    clearSession();
     clearSocialRequest();
     setPendingSignup(null);
     setSession(null);
@@ -187,13 +280,13 @@ export function useAuth() {
       setError("");
       return;
     }
-    setSession(persist(data));
+    signIn(data);
     setError("");
   }
   async function verifyAdminCode(code) {
     if (!pendingAdmin) throw Error("인증 요청이 없습니다.");
     await post("email/verify/code", { email: "hjw9504@naver.com", email_verify_token: pendingAdmin.email_verify_token, auth_code: code }, { Authorization: "Bearer " + pendingAdmin.access_token });
-    setSession(persist(pendingAdmin));
+    signIn(pendingAdmin);
     setPendingAdmin(null);
     setError("");
   }
@@ -219,16 +312,33 @@ export function useAuth() {
         const { signup, user } = await socialResult(params);
         if (!active) return;
         if (signup) setPendingSignup(signup);
-        else setSession(persist(user));
+        else signIn(user);
         return;
       }
       const token = cookie("accessToken");
-      if (!token) return;
+      const user = cookie("memberId");
+      if (!token && !cookie("refreshToken")) return;
+      if (!user) throw Error(expired);
       if (sessionStorage.getItem(pending)) clearSocialRequest();
-      const current = makeSession({ access_token: token, member_id: cookie("memberId"), role: cookie("role") });
-      const result = await post("token/verify", {}, { Authorization: "Bearer " + token });
-      if (result === false) throw Error(expired);
-      if (active && matches(current) && current.expires > Date.now()) setSession(current);
+      const role = cookie("role");
+      const { exp, sub } = claims(token);
+      if (sub != null && String(sub) !== user) throw Error(expired);
+      if (!token || exp * 1000 <= Date.now()) {
+        return sessionClient({ token, user, role }, owner, setSession, setError).refresh();
+      }
+      const current = makeSession({ access_token: token, member_id: user, role });
+      let verified;
+      try {
+        verified = await post("token/verify", {}, { Authorization: "Bearer " + token });
+      } catch (err) {
+        if (err.status !== 401) throw err;
+        verified = false;
+      }
+      if (!active || cookie("memberId") !== user) return;
+      const client = sessionClient(current, owner, setSession, setError);
+      if (verified === false || !cookie("accessToken") || current.expires <= Date.now())
+        return client.refresh();
+      if (cookie("accessToken") === token) client.publish();
     }
     restore().catch(err => {
       if (active) setError(err instanceof TypeError || err instanceof SyntaxError
@@ -236,45 +346,23 @@ export function useAuth() {
     }).finally(() => { if (active) setChecking(false); });
     return () => {
       active = false;
+      owner.current = null;
       window.removeEventListener("popstate", normalizeLocation);
     };
   }, []);
 
   useEffect(() => {
     if (!session) return;
-    let active = true;
-    function end() {
-      if (active) {
-        active = false;
-        setSession(null);
-        setError(expired);
-      }
-    }
-    function check() {
-      if (!matches(session) || session.expires <= Date.now()) end();
-    }
+    const { check, refresh } = session.client;
     const remaining = session.expires - Date.now();
-    const deadline = setTimeout(end, remaining);
-    const refresh = cookie("refreshToken");
-    const timer = refresh && setTimeout(async () => {
-      try {
-        if (!matches(session)) return end();
-        const data = await post("token/refresh", { member_id: session.user },
-          { "x-refresh-token": refresh });
-        if (!active || !matches(session) || session.expires <= Date.now()) return end();
-        const updated = Object.fromEntries(Object.entries(fields).map(([key, field]) =>
-          [field, data[field] ?? cookie(key)]));
-        updated.role = Object.hasOwn(data, "role") ? data.role : session.role;
-        if (!data.access_token || String(updated.member_id) !== session.user) return end();
-        setSession(persist(updated));
-      } catch { end(); }
-    }, remaining - Math.min(300000, remaining / 2));
+    const deadline = setTimeout(check, remaining);
+    const timer = cookie("refreshToken") && setTimeout(refresh,
+      remaining - Math.min(300000, remaining / 2));
     window.addEventListener("storage", check);
     window.addEventListener("focus", check);
     window.addEventListener("pageshow", check);
     document.addEventListener("visibilitychange", check);
     return () => {
-      active = false;
       clearTimeout(timer);
       clearTimeout(deadline);
       window.removeEventListener("storage", check);
@@ -288,5 +376,5 @@ export function useAuth() {
     submit: registerSocial,
     cancel: () => setPendingSignup(null),
   };
-  return { login, logout, checking, error, socialSignup, isAdmin: session?.role === "ADMIN", token: session?.token, user: session?.user, name: cookie("name") || cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
+  return { login, logout, checking, error, socialSignup, isAdmin: session?.role === "ADMIN", authFetch: session?.client.authFetch, user: session?.user, name: cookie("name") || cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
 }

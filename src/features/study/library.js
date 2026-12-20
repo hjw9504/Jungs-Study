@@ -24,6 +24,8 @@ import {
 import {stages, additions, securityAdditions} from "./data/curriculum";
 import {reviews, reviewLevels} from "./data/review";
 import {labs} from "./data/security";
+import {foundations} from "./data/foundations";
+import {questions} from "./data/questions";
 import {cases} from "./data/cases";
 import {highlights} from "./data/highlights";
 import topics from "./data/interview.json";
@@ -33,12 +35,13 @@ export const filters = [
   { id: "saved", name: "북마크", icon: BookmarkIcon },
 ];
 export const parts = [
-  ["jvm", "Java · JVM", CodeBracketIcon, 3],
+  ["start", "개발 입문", AcademicCapIcon, 1],
   ["algo", "알고리즘 · 자료구조", Square3Stack3DIcon, 2],
   ["cs", "운영체제 · 컴퓨터 구조", CpuChipIcon, 0],
+  ["jvm", "Java · JVM", CodeBracketIcon, 3],
   ["net", "네트워크", GlobeAltIcon, 1],
-  ["spring", "Spring · JPA", SparklesIcon, 4],
   ["db", "데이터베이스", CircleStackIcon, 5],
+  ["spring", "Spring · JPA", SparklesIcon, 4],
   ["test", "테스트 · 성능 검증", BeakerIcon, 2],
   ["auth", "인증 · 보안", ShieldCheckIcon, 1],
   ["cache", "캐시 · NoSQL", BoltIcon, 3],
@@ -52,6 +55,7 @@ export const parts = [
   ["practice", "개발 실무 · 기술 리딩", CommandLineIcon, 1],
 ].map(([id, name, icon, color]) => ({
   id: "sec-" + id, name, icon, color,
+  before: reviews[id].before,
   question: reviews[id].question,
   order: reviews[id].groups.flatMap((group, index) =>
     group.split(" ").map(id => ({id, level: reviewLevels[index]}))
@@ -77,29 +81,29 @@ function articles(rows) {
 
 const byId = new Map([
   ...topics,
-  ...cases.map(item => ({
+  ...[...foundations, ...cases].map(item => ({
     ...item,
     text: [...item.sections, item.sample, item.question, item.answer].join(" "),
   })),
   ...articles([...additions, ...securityAdditions]),
 ].map(topic => [topic.id, topic]));
 
-const reviewById = new Map(parts.flatMap(part =>
-  part.order.map(({id, level}, index) => [id, {part: part.id, level, index}])
-));
+const stageById = new Map(stages.flatMap(stage => stage.ids.map(id => [id, stage])));
 
-export const lessons = stages.flatMap(stage => stage.ids.map(id => {
+export const lessons = parts.flatMap(part => part.order.map(({id, level}, index) => {
+  const stage = stageById.get(id);
   const topic = byId.get(id);
-  const review = reviewById.get(id);
+  const review = {part: part.id, level, index};
+  const [question, answer] = questions[id] || [topic.question, topic.answer];
   const examples = labs[id] || [];
   const summary = topic.highlights || highlights[id];
   const searchable = examples.flatMap(lab => [
     lab.name, ...lab.flow.flat(), lab.request, lab.browser, lab.lang, lab.code, lab.check,
   ]);
   return {
-    ...topic, part: review.part, review, stage, examples,
+    ...topic, question, answer, part: review.part, review, stage, examples,
     highlights: summary,
-    searchText: [stage.name, stage.years, ...summary, ...searchable].join(" "),
+    searchText: [stage.name, stage.years, question, answer, ...summary, ...searchable].join(" "),
     tags: id === "10.5" ? ["OAuth 2.0", ...topic.tags] : topic.tags,
   };
 }));

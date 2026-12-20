@@ -239,3 +239,44 @@
   overflow-wrap: anywhere;
 }
 .case-study p { font-weight: 600; }
+
+.study-review {
+  margin-top: 2em;
+  padding: 1em;
+  background: var(--surface);
+  border-radius: 12px;
+  font-size: var(--ui);
+  line-height: 1.6;
+}
+.study-review p { margin: .45em 0; }
+.study-review [role="group"] { display: flex; flex-wrap: wrap; gap: .5em; }
+.study-review [role="group"] button {
+  padding: .55em .8em;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+}
+.study-review [role="group"] [aria-pressed="true"] {
+  color: var(--blue);
+  background: var(--active);
+  border-color: currentColor;
+}
+.reader .prev-lesson, .reader .next-lesson {
+  order: 2;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.55;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.reader .prev-lesson { margin-top: 1.5em; color: var(--muted); }
+.reader .prev-lesson + .next-lesson { margin-top: 1em; padding-top: 1em; }
+
+.reader .study-before {
+  margin-block: 1em;
+  border-left: 3px solid var(--blue);
+  padding-left: 1em;
+  color: var(--muted);
+  font-size: .95em;
+}
+.course-picker .link { white-space: normal; text-align: left; }

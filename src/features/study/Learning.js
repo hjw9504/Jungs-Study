@@ -1,25 +1,32 @@
 import {useMemo, useRef, useState} from "react";
 import Sequence from "./Sequence";
 import {stages} from "./data/curriculum";
-import {lessons} from "./library";
 
-export function CoursePicker({course, select, done}) {
+export function CoursePicker({course, select, done, pool, random, read}) {
+  const pending = pool.find(item => !done.includes(item.id));
   const stage = stages.find(item => item.name === course);
-  const ids = stage?.ids || lessons
-    .filter(item => course === "all" || item.examples.length)
-    .map(item => item.id);
   return (
     <section className="course-picker" aria-label="학습 순서">
       <div className="line">
         <select aria-label="학습 과정" value={course} onChange={e => select(e.target.value)}>
-          <option value="all">전체 과정 · 핵심부터 심화까지</option>
+          <option value="all">전체 과정 · 파트별 정주행</option>
           {stages.map(item => (
             <option key={item.name} value={item.name}>{item.name} · {item.years}</option>
           ))}
+          <option value="mock">연차별 모의 면접</option>
+          <option value="weak">애매함 · 모름 다시 보기</option>
+          <option value="due">복습일이 된 글</option>
           <option value="labs">인증·보안 시퀀스와 코드</option>
         </select>
-        <small>{ids.filter(id => done.includes(id)).length} / {ids.length} 완료</small>
+        <small>{pool.filter(item => done.includes(item.id)).length} / {pool.length} 완료</small>
+        {pool.length > 0 && <button className="link" onClick={random}>랜덤 면접 질문</button>}
       </div>
+      {pending && pool.some(item => done.includes(item.id)) && (
+        <button className="link" onClick={() => read(pending)}>첫 미완료 글 · {pending.title} →</button>
+      )}
+      {course === "all" && <p>처음이라면 ‘입문’을 선택하세요. 정주행할 때는 기초와 예제부터 읽고, 두 번째 읽을 때 실무와 심화를 펼쳐 보세요.</p>}
+      {course === "weak" && <p>글 아래에서 애매함이나 모름을 선택한 주제를 모았습니다.</p>}
+      {course === "due" && <p>이해도에 따라 1일, 3일, 7일 뒤 복습할 글이 여기에 표시됩니다.</p>}
       {stage && (
         <details>
           <summary>{stage.goal}</summary>
@@ -68,6 +75,8 @@ function prepareLesson(lesson) {
   return {
     sections: lesson.sections?.map(text => points(text).outerHTML) || sections,
     rest: template.innerHTML,
+    prompt: lesson.question || body.querySelector(".self-check summary")?.textContent,
+    solution: lesson.answer || body.querySelector(".self-check p")?.textContent,
   };
 }
 
@@ -81,9 +90,10 @@ function points(text) {
   return list;
 }
 
-export function LessonBody({lesson}) {
-  const {sections, rest} = useMemo(() => prepareLesson(lesson), [lesson]);
+export function LessonBody({lesson, quiz = false}) {
+  const {sections, rest, prompt, solution} = useMemo(() => prepareLesson(lesson), [lesson]);
   const container = useRef(null);
+  const [reveal, setReveal] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
   function toggleAll() {
@@ -97,6 +107,20 @@ export function LessonBody({lesson}) {
     setExpanded(!container.current.querySelector("details:not([open])"));
   }
 
+  if (quiz && !reveal) {
+    return (
+      <section className="case-study">
+        <h2>먼저 30초 동안 답해 보세요</h2>
+        {lesson.sample && <pre tabIndex={0}>{lesson.sample}</pre>}
+        <p>{prompt}</p>
+        <details className="self-check">
+          <summary>답변 확인</summary>
+          <p>{solution}</p>
+        </details>
+        <button className="link" onClick={() => setReveal(true)}>개념과 실습 보기</button>
+      </section>
+    );
+  }
   return (
     <div className="lesson-outline" ref={container} onToggleCapture={syncToggle}>
       <div className="line outline-heading">
@@ -134,7 +158,7 @@ export function LessonBody({lesson}) {
       ))}
       {lesson.sample && (
         <section className="case-study">
-          <h2>실전 연습 · 가상 사례</h2>
+          <h2>예제로 연습하기</h2>
           <pre tabIndex={0}>{lesson.sample}</pre>
           <p>{lesson.question}</p>
         </section>

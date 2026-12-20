@@ -6,7 +6,7 @@ import ResumeBody from "./ResumeBody";
 import { Dialog } from "../../components/Dialog";
 
 export default function Career({
-  token,
+  authFetch,
   tab,
   data,
   update,
@@ -24,8 +24,8 @@ export default function Career({
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
   const [notice, setNotice] = useState("");
-  const careers = useRecords(token, requestCareer);
-  const profiles = useRecords(token, requestProfile, !jobs);
+  const careers = useRecords(authFetch, requestCareer);
+  const profiles = useRecords(authFetch, requestProfile, !jobs);
   const list = jobs ? careers : profiles;
   const request = jobs ? requestCareer : requestProfile;
   const links = data.profileJobs || {};
@@ -87,7 +87,7 @@ export default function Career({
     const open = viewOnly ? setPreview : editEntry;
     if (!entry.remote) return open(entry);
     run(async () => {
-      const row = await request(token, "GET", entry.id);
+      const row = await request(authFetch, "GET", entry.id);
       open({ ...row, job: entry.job });
     });
   }
@@ -96,7 +96,7 @@ export default function Career({
     if (!draft.title?.trim() || busy) return;
     run(async () => {
       const id = draft.remote ? draft.id : undefined;
-      const row = await request(token, id ? "PUT" : "POST", id, draft);
+      const row = await request(authFetch, id ? "PUT" : "POST", id, draft);
       const legacy = draft.id && !draft.remote;
       if (jobs && legacy) {
         update({
@@ -139,7 +139,7 @@ export default function Career({
       return;
     }
     run(async () => {
-      await request(token, "DELETE", entry.id);
+      await request(authFetch, "DELETE", entry.id);
       if (!jobs && links[entry.id]) {
         const profileJobs = { ...links };
         delete profileJobs[entry.id];
@@ -196,7 +196,7 @@ export default function Career({
                 : "지원할 직무에 맞춰 경험과 성과를 정리하세요."}
             </p>
           </div>
-          <img src="./desk.svg" alt="" />
+          <img src={process.env.PUBLIC_URL + (jobs ? "/job-search.svg" : "/resume-editor.svg")} alt="" />
         </div>
         <div className="line heading">
           <h2>

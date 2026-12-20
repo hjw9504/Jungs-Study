@@ -2,7 +2,7 @@ import {useLayoutEffect, useRef, useState} from "react";
 import {routeAt, tabById} from "../../app/routes";
 
 export const home = {
-  tab: "blog", filter: "all", course: "all", query: "", grid: false, page: 1, id: null,
+  tab: "blog", quiz: false, filter: "all", course: "all", query: "", grid: false, page: 1, id: null,
 };
 
 function initialView() {

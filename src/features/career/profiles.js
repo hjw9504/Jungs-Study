@@ -16,8 +16,8 @@ function profile(row, detail = false) {
   };
 }
 
-export async function requestProfile(token, method, id, draft) {
-  const headers = { Authorization: "Bearer " + token };
+export async function requestProfile(authFetch, method, id, draft) {
+  const headers = {};
   const options = { method, headers, cache: "no-store" };
   let fields;
   if (draft) {
@@ -31,7 +31,7 @@ export async function requestProfile(token, method, id, draft) {
     options.body = JSON.stringify(fields);
   }
   const path = id == null ? "" : "/" + encodeURIComponent(id);
-  const response = await fetch("/api/my-profile" + path, options).catch(() => {
+  const response = await authFetch("/api/my-profile" + path, options).catch(() => {
     throw Error("이력서 서버에 연결할 수 없습니다.");
   });
   const json = await response.json().catch(() => null);

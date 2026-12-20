@@ -123,6 +123,8 @@ export const terms = [
   ["프롬프트 인젝션", "Prompt Injection", "", "입력에 섞인 지시가 모델의 의도된 동작에 영향을 주는 문제.", "문서 요약 작업에는 외부 발송 권한을 주지 않는다.", "17.7"],
   ["AI 평가 세트", "AI Evaluations", "Evals", "모델이나 에이전트의 동작을 반복 검증할 입력과 판정 기준의 모음.", "새 버전이 권한 없는 요청을 거절하는지 배포 전에 확인한다.", "17.8", "골든 데이터셋"],
   ["첫 토큰 응답 시간", "Time to First Token", "TTFT", "요청을 보낸 뒤 첫 출력 토큰을 받기까지 걸린 시간.", "첫 글자가 빨리 보여도 최종 검증까지 오래 걸리면 전체 처리 시간도 확인한다.", "17.9"],
+  ["다형성", "Polymorphism", "", "같은 계약에 대한 호출이 실제 객체에 따라 다르게 동작하는 성질.", "Payment의 pay를 호출하면 카드와 포인트가 각자의 방식으로 처리한다.", "18.4"],
+  ["기본 키", "Primary Key", "PK", "테이블에서 각 행을 유일하게 식별하는 열 또는 열의 조합.", "주문 번호로 한 주문을 찾는다.", "18.14"],
 ].map(([name, english, short, definition, example, lessonId, aliases = ""]) =>
   ({name, english, short, definition, example, lessonId, aliases})
 );

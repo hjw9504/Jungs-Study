@@ -54,15 +54,15 @@ afterEach(() => {
 });
 test("ordered curriculum, study completion and bookmark", async () => {
   await signedIn();
-  expect(lessons).toHaveLength(102);
-  expect(new Set(lessons.map(x => x.id)).size).toBe(102);
-  expect(parts).toHaveLength(17);
+  expect(lessons).toHaveLength(134);
+  expect(new Set(lessons.map(x => x.id)).size).toBe(134);
+  expect(parts).toHaveLength(18);
   expect(new Set(lessons.map((x) => x.part))).toEqual(
     new Set(parts.map((x) => x.id))
   );
   expect(sheet.html.match(/class="cheat-card"/g)).toHaveLength(11);
   click("nav a:nth-child(2)");
-  expect(el(".hero").textContent).toContain("총 102개 주제");
+  expect(el(".hero").textContent).toContain("총 134개 주제");
   click(".bookmark");
   click(".story");
   expect(el(".stage-basic")).toBeTruthy();
@@ -518,6 +518,26 @@ test('legacy job preserves resume link across failed and successful uploads', as
   expect(el('.record').textContent).toContain('연결 공고 · 개발자')
 })
 
+test("email verification never reuses the login password or a cancelled code", async () => {
+  await mount();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    fetch.mockResolvedValueOnce(response({access_token: "example", member_id: 22, role: "ADMIN"}))
+      .mockResolvedValueOnce(response({email_verify_token: "challenge"}));
+    const password = el("[name=password]");
+    expect(password.value).toBe("");
+    input("[name=id]", "study");
+    input("[name=password]", "sample-password");
+    await act(async () => { Simulate.submit(el("form")); });
+    const code = el("[name=code]");
+    expect(code.value).toBe("");
+    expect(code).not.toBe(password);
+    expect(code.autocomplete).toBe("one-time-code");
+    expect(el('form input[type="password"]')).toBeNull();
+    input("[name=code]", "123456");
+    click('form button[type="button"]');
+  }
+});
+
 test.each(["ADMIN", "USER", "admin", undefined])("writing and career menus after login with role %s", async role => {
   fetch.mockResolvedValueOnce(response({ access_token: "example", member_id: 22, role }));
   if (role === "ADMIN") {
@@ -715,8 +735,9 @@ test("the curriculum preserves every original lesson and has complete security l
   const old = require("../features/study/data/interview.json");
   const {additions, securityAdditions, stages} = require("../features/study/data/curriculum");
   const {cases} = require("../features/study/data/cases");
+  const {foundations} = require("../features/study/data/foundations");
   const expected = old.filter(x => x.id !== "matrix").map(x => x.id)
-    .concat([...additions, ...securityAdditions].map(row => row[0]), cases.map(item => item.id));
+    .concat([...additions, ...securityAdditions].map(row => row[0]), cases.map(item => item.id), foundations.map(item => item.id));
   expect(lessons.map(x => x.id).sort()).toEqual(expected.sort());
   expect(lessons[0].stage).toBe(stages[0]);
   expect(lessons.at(-1).stage).toBe(stages.at(-1));
@@ -739,9 +760,9 @@ test("course filter, sequence search and lesson navigation", async () => {
   expect(el(".course-picker details").textContent).toContain("복구 훈련");
   click(".story");
   click(".next-lesson");
-  expect(el(".reader h1").textContent).toContain("리전 장애 훈련");
-  await traverse();
   expect(el(".reader h1").textContent).toContain("CQRS");
+  await traverse();
+  expect(el(".reader h1").textContent).toContain("Incident");
   await traverse();
   input('[aria-label="학습 과정"]', "labs");
   input("header input", "OAuth2.0");
@@ -774,17 +795,17 @@ test.each(["blog", "interview"])("%s follows category order through next, back a
   if (tab === "interview") click("nav a:nth-child(2)");
   const index = parts.findIndex(part => part.id === "sec-msa");
   click("aside > button:nth-of-type(" + (index + 3) + ")");
-  expect(el('[aria-label="카테고리 복습"]').textContent).toContain("0 / 4 완료");
-  expect(el(".story .level").textContent).toBe("1 / 4 · 핵심 복습");
+  expect(el('[aria-label="카테고리 복습"]').textContent).toContain("0 / 5 완료");
+  expect(el(".story .level").textContent).toBe("1 / 5 · 핵심 복습");
   click(".story");
-  expect(el(".reader h1").textContent).toContain("CAP");
+  expect(el(".reader h1").textContent).toContain("모놀리식");
   click(".actions button[aria-pressed]");
   click(".next-lesson");
-  expect(el(".reader h1").textContent).toContain("Gateway");
-  expect(el(".reader .level").textContent).toBe("2 / 4 · 실무 적용");
+  expect(el(".reader h1").textContent).toContain("CAP");
+  expect(el(".reader .level").textContent).toBe("2 / 5 · 핵심 복습");
   await traverse();
   await traverse();
-  expect(el('[aria-label="카테고리 복습"]').textContent).toContain("1 / 4 완료");
+  expect(el('[aria-label="카테고리 복습"]').textContent).toContain("1 / 5 완료");
 });
 
 test("glossary entries cover every category and link to a lesson", () => {
@@ -804,7 +825,8 @@ test.each(["USER", "ADMIN"])("glossary lookup and return for %s", async role => 
     .find(button => button.textContent === "개발 용어");
   act(() => glossary.click());
   expect(el(".glossary")).toBeTruthy();
-  click("aside button.tone1:nth-of-type(9)");
+  const authIndex = parts.findIndex(part => part.id === "sec-auth");
+  click("aside button:nth-of-type(" + (authIndex + 2) + ")");
   for (const query of ["제이더블유티", "json web token", "jwt"]) {
     input("header input", query);
     expect(el(".glossary h3").textContent).toContain("JWT");
@@ -838,14 +860,14 @@ test("pagination replaces results and restores the page after reading, searching
   expect(currentPage()).toBe("2");
   expect(el(".grid .story strong").textContent).toBe(lessons[8].title);
   click('[aria-label="마지막 페이지"]');
-  expect(currentPage()).toBe("13");
+  expect(currentPage()).toBe("17");
   expect(stories()).toHaveLength(7);
   expect(el('[aria-label="다음 페이지"]').disabled).toBe(true);
   input("header input", lessons[0].title);
   expect(el(".pagination")).toBeNull();
   expect(el(".story strong").textContent).toBe(lessons[0].title);
   await traverse();
-  expect(currentPage()).toBe("13");
+  expect(currentPage()).toBe("17");
   await traverse();
   expect(currentPage()).toBe("2");
   input('[aria-label="학습 과정"]', "실무");
@@ -947,10 +969,10 @@ test("AI Native Engineer cases support review, exercises, search and linked term
   click("nav a:nth-child(2)");
   const ai = parts.findIndex(part => part.id === "sec-ai");
   click("aside > button:nth-of-type(" + (ai + 3) + ")");
-  expect(el(".course-picker").textContent).toContain("0 / 10 완료");
-  expect(el(".story strong").textContent).toContain("AI 코딩");
+  expect(el(".course-picker").textContent).toContain("0 / 11 완료");
+  expect(el(".story strong").textContent).toContain("LLM 입문");
   click('[aria-label="다음 페이지"]');
-  click(".story");
+  act(() => document.querySelectorAll(".story")[1].click());
   expect(el(".case-study").textContent).toContain("해결 950건");
   expect(el(".self-check").open).toBe(false);
   click(".self-check summary");
@@ -966,10 +988,13 @@ test("AI Native Engineer cases support review, exercises, search and linked term
   expect(el(".story strong").textContent).toContain("RAG 품질 진단");
 });
 
-test("design course opens with two senior interview exercises", async () => {
+test("design course builds up to two senior interview exercises", async () => {
   await signedIn();
   click("nav a:nth-child(2)");
   input('[aria-label="학습 과정"]', "설계");
+  const design = lessons.filter(item => item.stage.name === "설계");
+  expect(design.findIndex(item => item.id === "16.8")).toBeLessThan(design.findIndex(item => item.id === "16.13"));
+  input("header input", "6년차 모의 면접");
   click(".story");
   expect(el(".case-study").textContent).toContain("초당 주문 2,400건");
   click(".next-lesson");
@@ -1078,6 +1103,7 @@ test("registration checks the ID, verifies the latest email code and returns to 
     ["POST", "/api/email/verify/code"], ["POST", "/api/email/verify/code"],
     ["POST", "/api/user/register"],
   ]);
+  expect(fetch.mock.calls[0][1].headers["Content-Type"]).toBe("application/json");
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({email:"dev@example.com"});
   expect(JSON.parse(fetch.mock.calls[4][1].body)).toEqual({
     email:"dev@example.com", email_verify_token:"latest", auth_code:"333333",
@@ -1234,4 +1260,155 @@ test.each([true, false])("back to unknown path and forward, logged in: %s", asyn
   await traverse(() => window.history.forward());
   expect(window.location.pathname).toBe(loggedIn ? "/interview" : "/login");
   expect(el(loggedIn ? "nav .selected" : '[aria-label="로그인"]')).toBeTruthy();
+});
+
+test.each(["", "x." + btoa(JSON.stringify({sub: "22", exp: 1})) + ".x"])(
+  "restores a missing or expired AT (%s) and rotates the RT", async token => {
+    document.cookie = "memberId=22; Path=/";
+    document.cookie = "refreshToken=old; Path=/";
+    document.cookie = "accessToken=" + token + "; Path=/";
+    fetch.mockResolvedValueOnce(response({access_token: "fresh", refresh_token: "new"}));
+    await mount();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith("/api/token/refresh", expect.objectContaining({
+      body: JSON.stringify({member_id: "22"}),
+      headers: expect.objectContaining({"x-refresh-token": "old"}),
+    }));
+    expect(document.cookie).toContain("refreshToken=new");
+    expect(document.cookie).toContain("accessToken=fresh");
+    expect(el("nav")).toBeTruthy();
+  }
+);
+
+test("verification 401 recovers with the existing RT", async () => {
+  document.cookie = "refreshToken=old; Path=/";
+  fetch.mockResolvedValueOnce({ok: false, status: 401})
+    .mockResolvedValueOnce(response({access_token: "fresh"}));
+  await signedIn();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/token/verify", "/api/token/refresh"]);
+  expect(document.cookie).toContain("refreshToken=old");
+  expect(el("nav")).toBeTruthy();
+});
+
+test("memo write retries once with the same body and a fresh bearer token", async () => {
+  document.cookie = "refreshToken=old; Path=/";
+  await signedIn();
+  fetch.mockResolvedValueOnce(response([]));
+  await clickAsync("nav a:last-child");
+  click(".heading .primary");
+  input("dialog input", "오늘 할 일");
+  input("dialog select", parts[0].id);
+  input("textarea", "API 개발");
+  fetch.mockClear();
+  fetch.mockResolvedValueOnce({ok: false, status: 401})
+    .mockResolvedValueOnce(response({access_token: "fresh"}))
+    .mockResolvedValueOnce({ok: false, status: 401});
+  await clickAsync("dialog .primary");
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/memo", "/api/token/refresh", "/api/memo"]);
+  const [[, first], , [, retry]] = fetch.mock.calls;
+  expect(first.headers.Authorization).toBe("Bearer example");
+  expect(retry).toEqual({...first, headers: {...first.headers, Authorization: "Bearer fresh"}});
+  expect(el("nav")).toBeNull();
+});
+
+test("late refresh cannot undo logout", async () => {
+  jest.useFakeTimers();
+  document.cookie = "refreshToken=old; Path=/";
+  await signedIn();
+  let finish;
+  fetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  act(() => jest.advanceTimersByTime(3300000));
+  click(".login");
+  click("dialog .primary");
+  await act(async () => { finish(response({access_token: "fresh", refresh_token: "new"})); });
+  expect(document.cookie).not.toContain("Token=");
+  expect(el("nav")).toBeNull();
+});
+
+test("concurrent career and profile 401s share a single refresh", async () => {
+  document.cookie = "refreshToken=old; Path=/";
+  await signedIn("ADMIN");
+  fetch.mockClear();
+  fetch.mockImplementation(async (path, { headers }) => {
+    if (path === "/api/token/refresh") return response({access_token: "fresh"});
+    return headers.Authorization === "Bearer fresh" ? response([]) : {ok: false, status: 401};
+  });
+  await clickAsync('nav a[href="/profile"]');
+  const paths = fetch.mock.calls.map(([path]) => path);
+  expect(paths.filter(path => path === "/api/token/refresh")).toHaveLength(1);
+  for (const url of ["/api/my-profile", "/api/my-career"]) {
+    expect(paths.filter(path => path === url)).toHaveLength(2);
+  }
+});
+
+test("access and refresh cookie lifetimes are independent", async () => {
+  const cookies = jest.spyOn(Document.prototype, "cookie", "set");
+  try {
+    await mount();
+    fetch.mockResolvedValueOnce(response({access_token: "at", refresh_token: "rt", member_id: 22}));
+    input("[name=id]", "study");
+    input("[name=password]", "test");
+    await act(async () => { Simulate.submit(el("form")); });
+    expect(cookies).toHaveBeenCalledWith(expect.stringMatching(/^accessToken=at;.*Max-Age=3600/));
+    expect(cookies).toHaveBeenCalledWith(expect.stringMatching(/^refreshToken=rt;.*Max-Age=1209600/));
+    expect(cookies).toHaveBeenCalledWith(expect.stringMatching(/^memberId=22;.*Max-Age=1209600/));
+  } finally {
+    cookies.mockRestore();
+  }
+});
+
+test("the full course visits each part once and stages partition the same topics", () => {
+  const {stages} = require("../features/study/data/curriculum");
+  expect(stages.flatMap(s => s.ids).sort()).toEqual(lessons.map(l => l.id).sort());
+  expect(lessons.map(l => l.id)).toEqual(parts.flatMap(part => part.order.map(x => x.id)));
+  expect(lessons.filter((item, i) => item.part !== lessons[i - 1]?.part)).toHaveLength(parts.length);
+  const order = lessons.map(l => l.id);
+  for (const [before, after] of [["18.4","5.1"], ["18.12","16.3"], ["18.17","5.4"],
+      ["8.4","8.5"], ["16.8","16.13"], ["15.2","16.14"]]) {
+    expect(order.indexOf(before)).toBeLessThan(order.indexOf(after));
+  }
+});
+
+test("a part ends with a handoff and back restores the previous part", async () => {
+  await signedIn();
+  click("nav a:nth-child(2)");
+  click("aside > button:nth-of-type(3)");
+  act(() => Array.from(document.querySelectorAll(".story")).at(-1).click());
+  expect(el(".next-lesson").textContent).toContain(parts[1].name);
+  click(".next-lesson");
+  expect(el(".reader h1").textContent).toBe(lessons[parts[0].order.length].title);
+  await traverse();
+  click(".prev-lesson");
+  expect(el(".reader h1").textContent).toBe(lessons[parts[0].order.length - 2].title);
+});
+
+test("practice respects the search pool and self-assessment schedules reviews", async () => {
+  await signedIn();
+  click("nav a:nth-child(2)");
+  input('[aria-label="학습 과정"]', "입문");
+  expect(el(".course-picker").textContent).toContain("0 / 27");
+  input("header input", lessons[0].title);
+  click(".course-picker button");
+  expect(el(".reader h1").textContent).toBe(lessons[0].title);
+  expect(el(".self-check").open).toBe(false);
+  expect(el(".stage-box")).toBeNull();
+  click(".case-study button");
+  expect(el(".stage-box")).toBeTruthy();
+  click(".study-review [role=group] button");
+  expect(el(".study-review [role=status]")).toBeTruthy();
+  await traverse();
+  input("header input", "");
+  input('[aria-label="학습 과정"]', "weak");
+  expect(el(".story strong").textContent).toBe(lessons[0].title);
+  input('[aria-label="학습 과정"]', "due");
+  expect(el(".story")).toBeNull();
+  const saved = JSON.parse(localStorage.getItem("jungs.study.member.22"));
+  const due = saved.ratings[lessons[0].id].due;
+  expect(due).toBeGreaterThan(Date.now());
+  const now = jest.spyOn(Date, "now").mockReturnValue(due);
+  input('[aria-label="학습 과정"]', "mock");
+  expect(el(".course-picker").textContent).toContain("0 / 7");
+  input('[aria-label="학습 과정"]', "due");
+  expect(el(".story strong").textContent).toBe(lessons[0].title);
+  now.mockRestore();
 });

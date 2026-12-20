@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 
-export async function requestMemo(token, method, id, fields) {
-  const headers = { Authorization: "Bearer " + token };
+export async function requestMemo(authFetch, method, id, fields) {
+  const headers = {};
   if (fields) headers["Content-Type"] = "application/json";
   const path = id == null ? "" : "/" + encodeURIComponent(id);
-  const response = await fetch("/api/memo" + path, {
+  const response = await authFetch("/api/memo" + path, {
     method, headers, cache: "no-store", body: JSON.stringify(fields),
   }).catch(() => { throw Error("메모 서버에 연결할 수 없습니다."); });
   if (response.status === 404) throw Error("메모를 찾을 수 없습니다.");
@@ -32,7 +32,7 @@ export function toNote(row, folders, links) {
   };
 }
 
-export function useMemoList(token, active) {
+export function useMemoList(authFetch, active) {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -42,7 +42,7 @@ export function useMemoList(token, active) {
     let live = true;
     setLoading(true);
     setError("");
-    requestMemo(token, "GET").then(list => {
+    requestMemo(authFetch, "GET").then(list => {
       if (!live) return;
       if (!Array.isArray(list)) throw Error("메모 목록을 확인할 수 없습니다.");
       list.forEach(validateMemo);
@@ -53,7 +53,7 @@ export function useMemoList(token, active) {
       if (live) setLoading(false);
     });
     return () => { live = false; };
-  }, [token, active, revision]);
+  }, [authFetch, active, revision]);
   function reload() {
     setRevision(n => n + 1);
   }
