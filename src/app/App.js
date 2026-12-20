@@ -48,7 +48,7 @@ export default function App() {
     if (auth.checking) return;
     if (needsLogin) {
       const guide = !!route && new URLSearchParams(window.location.search).has("guide");
-      const hash = route && window.location.hash === "#register" ? "#register" : "";
+      const hash = route && ["#register", "#recover"].includes(window.location.hash) ? window.location.hash : "";
       window.history.replaceState({returnTab: route?.id, guide}, "", loginRoute.path + hash);
     } else if (signedInAtLogin) {
       window.history.replaceState(null, "", loginDestination());

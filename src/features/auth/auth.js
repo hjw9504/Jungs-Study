@@ -45,7 +45,7 @@ async function post(path, data, headers = {}) {
   throw Object.assign(Error(postErrors[path] ?? expired), { status: response.status });
 }
 
-export async function checkUserId(id) {
+export async function userIdExists(id) {
   const params = new URLSearchParams({ user_id: id });
   const response = await fetch("/api/user/check/userId?" + params, {
     method: "GET", cache: "no-store",
@@ -53,8 +53,12 @@ export async function checkUserId(id) {
   });
   const json = response.ok && await response.json();
   if (json.error_code !== 0 || typeof json.result_data !== "boolean")
-    throw Error("아이디 중복 확인에 실패했습니다. 다시 시도해 주세요.");
-  if (json.result_data) throw Error("이미 사용 중인 아이디입니다.");
+    throw Error("아이디 확인에 실패했습니다. 다시 시도해 주세요.");
+  return json.result_data;
+}
+
+export async function checkUserId(id) {
+  if (await userIdExists(id)) throw Error("이미 사용 중인 아이디입니다.");
 }
 
 export async function sendSignupCode(email) {

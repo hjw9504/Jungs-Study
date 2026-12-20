@@ -1412,3 +1412,84 @@ test("practice respects the search pool and self-assessment schedules reviews", 
   expect(el(".story strong").textContent).toBe(lessons[0].title);
   now.mockRestore();
 });
+
+async function startRecovery() {
+  await mount();
+  await act(async () => {
+    const changed = new Promise(resolve => window.addEventListener("hashchange", resolve, {once: true}));
+    el('a[href="#recover"]').click();
+    await changed;
+  });
+}
+const recoveryTicket = "aaaa1111-2222-3333-4444-555555555555";
+const recoveryError = error_code => ({ok: false, status: 400, json: async () => ({error_code})});
+
+test("recovery checks ID before matching the email and requires a verified reset", async () => {
+  await startRecovery();
+  expect(el("#recover-email")).toBeNull();
+  input("#recover-id", " me+study ");
+  fetch.mockResolvedValueOnce(response(false));
+  await clickAsync("form .primary");
+  expect(fetch.mock.calls[0][0]).toBe("/api/user/check/userId?user_id=me%2Bstudy");
+  expect(el("[role=alert]").textContent).toContain("등록되지");
+  expect(el("#recover-email")).toBeNull();
+
+  fetch.mockResolvedValueOnce(response(true));
+  await clickAsync("form .primary");
+  expect(el("#recover-id").disabled).toBe(true);
+  input("#recover-email", "other@example.org");
+  fetch.mockResolvedValueOnce(recoveryError(108));
+  await clickAsync("form .primary");
+  expect(el("[role=alert]").textContent).toContain("가입 이메일");
+  expect(el("#recover-code")).toBeNull();
+
+  input("#recover-email", "me@example.org");
+  fetch.mockResolvedValueOnce(response(recoveryTicket));
+  await clickAsync("form .primary");
+  const identity = {user_id: "me+study", email: "me@example.org"};
+  expect(fetch.mock.calls.at(-1)[0]).toBe("/api/user/reset/code");
+  expect(JSON.parse(fetch.mock.calls.at(-1)[1].body)).toEqual(identity);
+  input("#recover-code", "00001234");
+  input("[name=new_user_pw]", "new-password");
+  input("[name=confirmation]", "different");
+  await clickAsync("form .primary");
+  expect(el("[role=alert]").textContent).toContain("일치하지");
+  expect(fetch).toHaveBeenCalledTimes(4);
+  input("[name=confirmation]", "new-password");
+  fetch.mockResolvedValueOnce(recoveryError(206));
+  await clickAsync("form .primary");
+  expect(el("[role=alert]").textContent).toContain("만료");
+  fetch.mockResolvedValueOnce(response("success"));
+  await clickAsync("form .primary");
+  expect(fetch.mock.calls.at(-1)[0]).toBe("/api/user/reset/password");
+  expect(JSON.parse(fetch.mock.calls.at(-1)[1].body)).toEqual({
+    ...identity, ticket: recoveryTicket, auth_code: "00001234", new_user_pw: "new-password",
+  });
+  expect(el("[name=id]").value).toBe("me+study");
+  expect(el("[name=password]").value).toBe("");
+  expect(el("[role=status]").textContent).toContain("비밀번호가 변경");
+  expect(window.location.hash).toBe("");
+});
+
+test("changing the account invalidates recovery steps and resending clears the previous code", async () => {
+  window.history.replaceState(null, "", "/login#recover");
+  await mount();
+  input("#recover-id", "member");
+  fetch.mockResolvedValueOnce(response(true));
+  await clickAsync("form .primary");
+  input("#recover-email", "user@example.org");
+  fetch.mockResolvedValueOnce(response(recoveryTicket));
+  await clickAsync("form .primary");
+  input("#recover-code", "12345678");
+  fetch.mockResolvedValueOnce(response("bbbb" + recoveryTicket.slice(4)));
+  await clickAsync("#recover-code + button");
+  expect(el("#recover-code").value).toBe("");
+  click("#recover-email + button");
+  expect(el("[name=new_user_pw]")).toBeNull();
+  expect(el("#recover-email").disabled).toBe(false);
+  click("#recover-id + button");
+  expect(el("#recover-email")).toBeNull();
+  expect(el("#recover-id").disabled).toBe(false);
+  click(".auth-switch button");
+  expect(el("[name=id]")).toBeTruthy();
+});

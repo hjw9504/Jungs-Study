@@ -1,3 +1,4 @@
+import Recovery from "./Recovery";
 import Register from "./Register";
 import {useEffect, useState} from "react";
 import {providers, startSocial} from "./auth";
@@ -8,12 +9,14 @@ export default function Login({login, message, socialSignup, needsEmailVerify, v
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const [joining, setJoining] = useState(() => window.location.hash === "#register");
+  const [screen, setScreen] = useState(window.location.hash);
+  const [recovered, setRecovered] = useState(false);
   const [registeredId, setRegisteredId] = useState("");
 
   useEffect(() => {
     function sync() {
-      setJoining(window.location.hash === "#register");
+      setScreen(window.location.hash);
+      setRecovered(false);
       setError("");
       setRegisteredId("");
     }
@@ -21,11 +24,12 @@ export default function Login({login, message, socialSignup, needsEmailVerify, v
     return () => window.removeEventListener("hashchange", sync);
   }, []);
 
-  function showLogin(id = "") {
+  function showLogin(id = "", reset = false) {
+    setRecovered(reset);
     window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     setRegisteredId(id);
     setError("");
-    setJoining(false);
+    setScreen("");
   }
 
   async function submit(e) {
@@ -103,11 +107,20 @@ export default function Login({login, message, socialSignup, needsEmailVerify, v
     );
   }
 
-  if (joining || socialSignup) {
+  if (screen === "#register" || socialSignup) {
     return (
       <main className="signin">
         <ThemeToggle {...theme} />
         <Register showLogin={showLogin} socialSignup={socialSignup} />
+      </main>
+    );
+  }
+
+  if (screen === "#recover") {
+    return (
+      <main className="signin">
+        <ThemeToggle {...theme} />
+        <Recovery showLogin={showLogin} />
       </main>
     );
   }
@@ -119,7 +132,7 @@ export default function Login({login, message, socialSignup, needsEmailVerify, v
         <h1><img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />Jungs Tech</h1>
         <p>백엔드 개발 노트와 기술면접 백과</p>
         <form key="credentials" onSubmit={submit}>
-          {registeredId && <small className="auth-success" role="status">회원가입이 완료되었습니다. 로그인해 주세요.</small>}
+          {registeredId && <small className="auth-success" role="status">{recovered ? "비밀번호가 변경되었습니다. 새 비밀번호로 로그인해 주세요." : "회원가입이 완료되었습니다. 로그인해 주세요."}</small>}
           <label>
             아이디
             <input required name="id" autoComplete="username" defaultValue={registeredId} />
@@ -152,7 +165,9 @@ export default function Login({login, message, socialSignup, needsEmailVerify, v
           ))}
         </div>
         <div className="auth-switch">
-          계정이 없으신가요? <a href="#register">회원가입</a>
+          <a href="#register">회원가입</a>
+          <span aria-hidden="true">·</span>
+          <a href="#recover">비밀번호 찾기</a>
         </div>
       </section>
     </main>

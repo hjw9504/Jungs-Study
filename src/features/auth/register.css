@@ -61,3 +61,4 @@
 .signin .auth-switch :is(a, button) { color: var(--blue); font-weight: 650; min-height: 44px; }
 .auth-switch :is(a, button):hover { text-decoration: underline; }
 .signin .auth-success { color: var(--success); }
+.recovery-fields { display: grid; gap: 16px; min-width: 0; }
