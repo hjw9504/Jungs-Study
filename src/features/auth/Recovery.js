@@ -4,9 +4,9 @@ import {userIdExists} from "./auth";
 const steps = ["아이디 확인", "이메일 확인", "비밀번호 변경"];
 const errors = {
   103: "입력한 정보를 다시 확인해 주세요.",
-  107: "기존 비밀번호와 다르게 설정해 주세요. 인증 코드를 다시 받아 주세요.",
+  107: "기존 비밀번호와 다르게 설정해 주세요.",
   108: "아이디와 가입 이메일을 확인해 주세요. 간편 로그인 계정은 해당 서비스에서 변경해 주세요.",
-  205: "인증 요청이 많습니다. 1분 후 다시 시도해 주세요. 시간당 최대 5회 발송됩니다.",
+  205: "이메일 인증 코드 발송 한도에 도달했습니다. 나중에 다시 시도해 주세요.",
   206: "인증 코드가 틀렸거나 만료되었습니다. 최근에 받은 코드를 확인하거나 다시 받아 주세요.",
 };
 
@@ -17,8 +17,7 @@ async function request(path, body) {
   });
   const json = await response.json();
   if (!response.ok || json?.error_code !== 0) {
-    throw Object.assign(Error(errors[json?.error_code] || "요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."),
-      {code: json?.error_code});
+    throw Error(errors[json?.error_code] || "요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.");
   }
   return json.result_data;
 }
@@ -27,26 +26,26 @@ export default function Recovery({showLogin}) {
   const [id, setId] = useState("");
   const [checked, setChecked] = useState(false);
   const [email, setEmail] = useState("");
-  const [ticket, setTicket] = useState("");
+  const [emailVerifyToken, setEmailVerifyToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const step = ticket ? 2 : checked ? 1 : 0;
+  const step = emailVerifyToken ? 2 : checked ? 1 : 0;
 
   function edit(changeId) {
     if (changeId) {
       setChecked(false);
       setEmail("");
     }
-    setTicket("");
+    setEmailVerifyToken("");
     setError("");
   }
 
   async function send() {
     const result = await request("code", {user_id: id, email: email.trim()});
-    if (typeof result !== "string" || !/^[a-f0-9-]{36}$/.test(result))
+    if (typeof result !== "string" || !/^[A-Za-z0-9]{20}$/.test(result))
       throw Error("인증 코드 발송을 확인할 수 없습니다.");
     setEmail(email.trim());
-    setTicket(result);
+    setEmailVerifyToken(result);
   }
 
   async function run(action) {
@@ -56,7 +55,6 @@ export default function Recovery({showLogin}) {
     try {
       await action();
     } catch (err) {
-      if (err.code === 107) setTicket("");
       setError(err instanceof TypeError || err instanceof SyntaxError
         ? "인증 서버 응답을 확인할 수 없습니다. 다시 시도해 주세요." : err.message);
     } finally {
@@ -75,13 +73,14 @@ export default function Recovery({showLogin}) {
         setChecked(true);
         return;
       }
-      if (!ticket) return send();
+      if (!emailVerifyToken) return send();
       const password = fields.get("new_user_pw");
       if (!password.trim() || password.length < 8 || password.length > 128)
         throw Error("새 비밀번호는 8~128자로 입력해 주세요.");
       if (password !== fields.get("confirmation")) throw Error("새 비밀번호가 일치하지 않습니다.");
       const result = await request("password", {
-        user_id: id, email, ticket, auth_code: fields.get("auth_code").trim(), new_user_pw: password,
+        user_id: id, email, email_verify_token: emailVerifyToken,
+        auth_code: fields.get("auth_code").trim(), new_user_pw: password,
       });
       if (result !== "success") throw Error("비밀번호 변경을 확인할 수 없습니다.");
       if (window.location.hash === "#recover") showLogin(id, true);
@@ -106,20 +105,20 @@ export default function Recovery({showLogin}) {
         </div>
         {checked && <div className="signup-field">
           <label htmlFor="recover-email">가입 이메일</label>
-          <div className={ticket ? "signup-row" : undefined}>
+          <div className={emailVerifyToken ? "signup-row" : undefined}>
             <input id="recover-email" name="email" type="email" autoComplete="email" autoFocus required
-              maxLength={254} disabled={busy || !!ticket} value={email} onChange={e => setEmail(e.target.value)} />
-            {ticket && <button type="button" disabled={busy} onClick={() => edit(false)}>이메일 변경</button>}
+              maxLength={254} disabled={busy || !!emailVerifyToken} value={email} onChange={e => setEmail(e.target.value)} />
+            {emailVerifyToken && <button type="button" disabled={busy} onClick={() => edit(false)}>이메일 변경</button>}
           </div>
-          {!ticket && <small className="auth-success" role="status">등록된 아이디입니다. 가입한 이메일을 입력해 주세요.</small>}
+          {!emailVerifyToken && <small className="auth-success" role="status">등록된 아이디입니다. 가입한 이메일을 입력해 주세요.</small>}
         </div>}
-        {ticket && <div key={ticket} className="recovery-fields">
+        {emailVerifyToken && <div key={emailVerifyToken} className="recovery-fields">
           <small className="auth-success" role="status">가입 이메일로 인증 코드를 보냈습니다. 10분 안에 입력해 주세요.</small>
           <div className="signup-field">
-            <label htmlFor="recover-code">인증 코드 8자리</label>
+            <label htmlFor="recover-code">인증 코드 5자리</label>
             <div className="signup-row">
               <input id="recover-code" name="auth_code" autoComplete="one-time-code" autoFocus required
-                inputMode="numeric" pattern="[0-9]{8}" maxLength={8} disabled={busy} />
+                inputMode="numeric" pattern="[0-9]{5}" maxLength={5} disabled={busy} />
               <button type="button" disabled={busy} onClick={() => run(send)}>다시 받기</button>
             </div>
           </div>

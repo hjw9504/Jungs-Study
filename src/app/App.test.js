@@ -1421,7 +1421,7 @@ async function startRecovery() {
     await changed;
   });
 }
-const recoveryTicket = "aaaa1111-2222-3333-4444-555555555555";
+const recoveryToken = "aB123cD456eF789gH012";
 const recoveryError = error_code => ({ok: false, status: 400, json: async () => ({error_code})});
 
 test("recovery checks ID before matching the email and requires a verified reset", async () => {
@@ -1444,12 +1444,16 @@ test("recovery checks ID before matching the email and requires a verified reset
   expect(el("#recover-code")).toBeNull();
 
   input("#recover-email", "me@example.org");
-  fetch.mockResolvedValueOnce(response(recoveryTicket));
+  fetch.mockResolvedValueOnce(response(recoveryToken));
   await clickAsync("form .primary");
   const identity = {user_id: "me+study", email: "me@example.org"};
   expect(fetch.mock.calls.at(-1)[0]).toBe("/api/user/reset/code");
   expect(JSON.parse(fetch.mock.calls.at(-1)[1].body)).toEqual(identity);
-  input("#recover-code", "00001234");
+  expect(el("#recover-code").maxLength).toBe(5);
+  input("#recover-code", "1234");
+  expect(el("#recover-code").checkValidity()).toBe(false);
+  input("#recover-code", "00123");
+  expect(el("#recover-code").checkValidity()).toBe(true);
   input("[name=new_user_pw]", "new-password");
   input("[name=confirmation]", "different");
   await clickAsync("form .primary");
@@ -1463,7 +1467,7 @@ test("recovery checks ID before matching the email and requires a verified reset
   await clickAsync("form .primary");
   expect(fetch.mock.calls.at(-1)[0]).toBe("/api/user/reset/password");
   expect(JSON.parse(fetch.mock.calls.at(-1)[1].body)).toEqual({
-    ...identity, ticket: recoveryTicket, auth_code: "00001234", new_user_pw: "new-password",
+    ...identity, email_verify_token: recoveryToken, auth_code: "00123", new_user_pw: "new-password",
   });
   expect(el("[name=id]").value).toBe("me+study");
   expect(el("[name=password]").value).toBe("");
@@ -1478,12 +1482,21 @@ test("changing the account invalidates recovery steps and resending clears the p
   fetch.mockResolvedValueOnce(response(true));
   await clickAsync("form .primary");
   input("#recover-email", "user@example.org");
-  fetch.mockResolvedValueOnce(response(recoveryTicket));
+  fetch.mockResolvedValueOnce(response(recoveryToken));
   await clickAsync("form .primary");
-  input("#recover-code", "12345678");
-  fetch.mockResolvedValueOnce(response("bbbb" + recoveryTicket.slice(4)));
+  input("#recover-code", "12345");
+  const latestToken = "bbbb" + recoveryToken.slice(4);
+  fetch.mockResolvedValueOnce(response(latestToken));
   await clickAsync("#recover-code + button");
   expect(el("#recover-code").value).toBe("");
+  input("#recover-code", "54321");
+  input("[name=new_user_pw]", "new-password");
+  input("[name=confirmation]", "new-password");
+  fetch.mockResolvedValueOnce(recoveryError(107));
+  await clickAsync("form .primary");
+  expect(JSON.parse(fetch.mock.calls.at(-1)[1].body).email_verify_token).toBe(latestToken);
+  expect(el("[role=alert]").textContent).toContain("기존 비밀번호");
+  expect(el("#recover-code").value).toBe("54321");
   click("#recover-email + button");
   expect(el("[name=new_user_pw]")).toBeNull();
   expect(el("#recover-email").disabled).toBe(false);
@@ -1492,4 +1505,18 @@ test("changing the account invalidates recovery steps and resending clears the p
   expect(el("#recover-id").disabled).toBe(false);
   click(".auth-switch button");
   expect(el("[name=id]")).toBeTruthy();
+});
+
+test("recovery stays on email verification when the token response is invalid", async () => {
+  await startRecovery();
+  input("#recover-id", "member");
+  fetch.mockResolvedValueOnce(response(true));
+  await clickAsync("form .primary");
+  input("#recover-email", "user@example.org");
+  for (const token of [null, "", "aaaa1111-2222-3333-4444-555555555555", {email_verify_token: recoveryToken}]) {
+    fetch.mockResolvedValueOnce(response(token));
+    await clickAsync("form .primary");
+    expect(el("#recover-code")).toBeNull();
+    expect(el("[role=alert]").textContent).toContain("발송을 확인할 수 없습니다");
+  }
 });
