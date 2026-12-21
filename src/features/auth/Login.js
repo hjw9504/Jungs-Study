@@ -4,7 +4,7 @@ import {useEffect, useState} from "react";
 import {providers, startSocial} from "./auth";
 import ThemeToggle, {useTheme} from "../../components/ThemeToggle";
 
-export default function Login({login, message, socialSignup, needsEmailVerify, verifyAdminCode, cancelAdminVerify}) {
+export default function Login({browse, login, message, socialSignup, needsEmailVerify, verifyAdminCode, cancelAdminVerify}) {
   const theme = useTheme();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -169,6 +169,7 @@ export default function Login({login, message, socialSignup, needsEmailVerify, v
           <span aria-hidden="true">·</span>
           <a href="#recover">비밀번호 찾기</a>
         </div>
+        <button className="browse-link" onClick={browse}>로그인 없이 둘러보기</button>
       </section>
     </main>
   );

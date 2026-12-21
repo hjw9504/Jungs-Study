@@ -1,10 +1,13 @@
 import Pagination, {paginate, pageForIndex} from "./Pagination";
 import {requestMemo, toNote, useMemoList} from "../memos/memos";
-import {tabs} from "../../app/routes";
+import {tabs, tabById, viewPath, partPath, routeAt} from "../../app/routes";
 import useStudyHistory, {home} from "./useStudyHistory";
+import {CopyLink, PageLink} from "./PageLink";
+import Account from "../auth/Account";
 import Glossary from "./Glossary";
-import Career from "../career/Career";
-import React, {useState} from "react";
+import Navigation from "./Navigation";
+import LearningHome, {dayNumber} from "./LearningHome";
+import React, {lazy, Suspense, useEffect, useState} from "react";
 
 import {
   MagnifyingGlassIcon,
@@ -34,6 +37,7 @@ import Reader, {readingSize} from "./Reader";
 import ThemeToggle, {initializeGuide, useTheme} from "../../components/ThemeToggle";
 import guide from "./data/guide.json";
 
+const Career = lazy(() => import("../career/Career"));
 const intervals = {모름: 1, 애매함: 3, 이해함: 7};
 
 function inCourse(item, course, rating) {
@@ -48,8 +52,8 @@ function inCourse(item, course, rating) {
 }
 
 const empty = {items: [], folders: [], saved: [], done: []};
-export default function Study({auth}) {
-  if (new URLSearchParams(window.location.search).has("guide"))
+export default function Study(props) {
+  if (routeAt(window.location.pathname)?.id === "interview" && new URLSearchParams(window.location.search).has("guide"))
     return (
       <iframe
         title="기술면접 백과 원문"
@@ -58,27 +62,30 @@ export default function Study({auth}) {
         onLoad={(event) => initializeGuide(event, readingSize())}
       />
     );
-  return <Dashboard auth={auth} />;
+  return <Dashboard {...props} />;
 }
-function Dashboard({auth}) {
+function Dashboard({auth, openLogin}) {
   const theme = useTheme();
-  const key = "jungs.study.member." + auth.user;
+  const key = auth.user && "jungs.study.member." + auth.user;
   const [data, setData] = useState(() => {
+    if (!key) return empty;
     try {
       return JSON.parse(localStorage.getItem(key)) || empty;
     } catch {
       return empty;
     }
   });
-  const visibleTabs = tabs.filter((t) => !t.adminOnly || auth.isAdmin);
+  const visibleTabs = tabs.filter((t) => auth.user ? (!t.adminOnly || auth.isAdmin) : t.public);
   const [modal, show] = useState(null);
   const [drawer, toggle] = useState(false);
   const {view, change, list, isCurrent} = useStudyHistory(show, toggle, auth.isAdmin);
   const {tab, filter, course, query, grid, page, id} =
     visibleTabs.some((t) => t.id === view.tab) ? view : home;
-  const notes = tab === "notes",
+  const account = tab === "account",
+    learning = tab === "learning",
+    notes = tab === "notes",
     interview = tab === "interview";
-  const canEdit = (kind) => kind === "notes" || (kind === "blog" && auth.isAdmin);
+  const canEdit = (kind) => (auth.user && kind === "notes") || (kind === "blog" && auth.isAdmin);
   const showMemos =
     notes ||
     Boolean(
@@ -96,31 +103,52 @@ function Dashboard({auth}) {
         customPart({id: "category:" + category, name: category})
       );
   }
-  const categories = interview
-    ? [...parts, matrix]
-    : notes
-    ? noteFolders
-    : folders;
+  const categories = notes ? noteFolders : [...folders, matrix];
   const partOf = (x) =>
     noteFolders.find((p) => p.id === x.part) ||
     customPart({id: "", name: "미분류"});
   const remote = memos.rows.map((row) =>
     toNote(row, noteFolders, data.memoLinks)
   );
-  const personal = data.items.filter((x) => x.kind === tab);
-  const all = interview
-    ? [...lessons, sheet]
+  const personal = data.items.filter((x) => x.kind === (interview ? "blog" : tab));
+  const ratings = data.ratings || {};
+  const library = learning ? [...lessons, sheet, ...data.items.filter(x => x.kind === "blog")] : [];
+  const groups = learning && [
+    {id: "all", name: "최근 본 글", items: (data.recent || []).map(id => library.find(x => x.id === id)).filter(Boolean)},
+    {id: "saved", name: "북마크", items: library.filter(x => data.saved.includes(x.id))},
+    {id: "due", name: "오늘의 복습", items: lessons.filter(x => inCourse(x, "due", ratings[x.id]))},
+    {id: "weak", name: "취약 질문", items: lessons.filter(x => inCourse(x, "weak", ratings[x.id]))},
+  ];
+  const group = learning && groups.find(x => x.id === filter);
+  const all = learning ? group.items : interview
+    ? [...personal, ...lessons, sheet]
     : notes
     ? remote.concat(personal)
-    : personal.concat(lessons);
+    : [];
   const current = id == null ? null : all.find((item) => item.id === id);
+  const reading = !notes && current?.id;
+  useEffect(() => {
+    if (!key || !reading) return;
+    const today = dayNumber();
+    const ids = data.activity?.[today] || [];
+    if (ids.includes(reading) && data.recent?.[0] === reading) return;
+    const activity = Object.fromEntries(Object.entries(data.activity || {}).filter(([day]) => day > today - 84));
+    activity[today] = ids.includes(reading) ? ids : [...ids, reading];
+    const recent = [reading, ...(data.recent || []).filter(id => id !== reading)].slice(0, 20);
+    const next = {...data, activity, recent};
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+      setData(next);
+    } catch {
+      // Reading remains available when browser storage is full.
+    }
+  }, [reading, key, data]);
   const matches = (x, f) =>
     f === "all" || (f === "saved" ? data.saved.includes(x.id) : x.part === f);
   const searchTerm = query.trim().toLowerCase().replace(/oauth(?=2)/g, "oauth ");
-  const ratings = data.ratings || {};
   const results = all.filter(
     (x) =>
-      matches(x, filter) &&
+      (learning || matches(x, filter)) &&
       inCourse(x, course, ratings[x.id]) &&
       [
         x.title,
@@ -166,7 +194,14 @@ function Dashboard({auth}) {
     update({ratings: {...ratings, [current.id]: {label, due: due.getTime()}}});
   }
   const title = [...filters, ...categories].find((p) => p.id === filter)?.name;
+  function promptLogin(target = tab) {
+    show({returnTab: target});
+  }
   function update(patch) {
+    if (!key) {
+      promptLogin();
+      return false;
+    }
     const next = {...data, ...patch};
     try {
       localStorage.setItem(key, JSON.stringify(next));
@@ -184,9 +219,11 @@ function Dashboard({auth}) {
     });
   }
   function navigate(tab, filter = "all", id = null) {
+    if (!auth.user && !tabById(tab).public) return promptLogin(tab);
     change({...home, grid, tab, filter, id});
   }
   async function read(item, target = tab) {
+    if (learning) return navigate("interview", "all", item.id);
     if (item.memoId != null) {
       show("pending");
       try {
@@ -243,7 +280,7 @@ function Dashboard({auth}) {
     if (!update({items: [item, ...data.items.filter((x) => x.id !== item.id)]}))
       return;
     show(null);
-    if (!current) navigate(item.kind);
+    if (!current) navigate("interview", item.part);
   }
   async function remove() {
     if (!canEdit(current.kind)) return;
@@ -271,11 +308,12 @@ function Dashboard({auth}) {
     if ((updated || server) && isCurrent()) list();
   }
   function write(source) {
+    if (!auth.user) return promptLogin();
     show({
       kind: notes || source ? "notes" : "blog",
       part:
         source?.part ||
-        categories.find((p) => p.id === filter)?.id ||
+        (notes ? categories : folders).find((p) => p.id === filter)?.id ||
         (notes ? "" : parts[0].id),
       ...(source && {
         sourceTitle: source.title,
@@ -298,16 +336,23 @@ function Dashboard({auth}) {
     );
   }
   function category(p) {
+    const path = partPath(tab, p.id);
+    const Category = path ? PageLink : "button";
+    function select() {
+      if (!auth.user && p.id === "saved") return promptLogin();
+      change({...home, grid, tab, filter: p.id}, {preserveScroll: true});
+    }
     return (
-      <button
+      <Category
         key={p.id}
         className={"tone" + p.color + (filter === p.id ? " on" : "")}
-        onClick={() => change({...home, grid, tab, filter: p.id}, {preserveScroll: true})}
+        aria-current={filter === p.id ? "true" : undefined}
+        {...(path ? {path, open: select} : {onClick: select})}
       >
         <p.icon />
         {p.id === "all" && notes ? "전체 메모" : p.name}
         <small>{all.filter((x) => matches(x, p.id)).length}</small>
-      </button>
+      </Category>
     );
   }
   function card(x) {
@@ -316,9 +361,11 @@ function Dashboard({auth}) {
       x.title,
       x.text.replace(/^1단계.*?\) /, ""),
     ];
+    const Story = interview && x.pageId ? PageLink : "button";
+    const props = interview && x.pageId ? {path: viewPath({tab, id: x.id}), open: () => read(x)} : {onClick: () => read(x)};
     return (
       <div key={x.id} className={"entry tone" + p.color}>
-        <button className="story" onClick={() => read(x)}>
+        <Story className="story" {...props}>
           {!interview && !notes && (
             <span className={"thumb tone" + p.color}>
               <p.icon />
@@ -335,7 +382,7 @@ function Dashboard({auth}) {
               {heading}
             </strong>
             <span className="desc">
-              {interview ? x.highlights?.[0] || x.tags.join("  ·  ") : summary}
+              {interview ? x.highlights?.[0] || x.tags?.join("  ·  ") || summary : summary}
             </span>
             {!interview && (
               <small className="meta">
@@ -353,7 +400,7 @@ function Dashboard({auth}) {
               </small>
             )}
           </span>
-        </button>
+        </Story>
         {bookmark(x)}
       </div>
     );
@@ -372,52 +419,44 @@ function Dashboard({auth}) {
         <div className="shell">
           <button
             className="mobile"
+            hidden={learning || account}
             aria-label="파트 목록"
             onClick={() => toggle(true)}
           >
             <Bars3Icon />
           </button>
-          <button className="brand" onClick={() => navigate("blog")}>
+          <button className="brand" onClick={() => navigate("interview")}>
             <img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />
             Jungs Tech
           </button>
-          <nav aria-label="주요 메뉴">
-            {visibleTabs.map((t) => (
-              <a
-                key={t.id}
-                href={t.path}
-                aria-current={t.id === tab ? "page" : undefined}
-                className={t.id === tab ? "selected" : ""}
-                onClick={event => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  navigate(t.id);
+          <Navigation {...{tab, auth, navigate}} />
+          {!account && (
+            <label className="search">
+              <MagnifyingGlassIcon />
+              <input
+                type="search"
+                aria-label="검색"
+                placeholder={tab === "glossary" ? "용어 검색 · 예) JWT" : "검색어를 입력하세요"}
+                value={query}
+                onChange={(e) => {
+                  change(
+                    {query: e.target.value, page: 1, id: null},
+                    {push: id != null || !query || page > 1}
+                  );
                 }}
-              >
-                {t.name}
-              </a>
-            ))}
-          </nav>
-          <label className="search">
-            <MagnifyingGlassIcon />
-            <input
-              type="search"
-              aria-label="검색"
-              placeholder={tab === "glossary" ? "용어 검색 · 예) JWT" : "검색어를 입력하세요"}
-              value={query}
-              onChange={(e) => {
-                change(
-                  {query: e.target.value, page: 1, id: null},
-                  {push: id != null || !query || page > 1}
-                );
-              }}
-            />
-          </label>
+              />
+            </label>
+          )}
           <ThemeToggle {...theme} />
-          <button className="login" onClick={() => show("account")}>
-            <UserIcon />
-            <span>{auth.name || "내 계정"}</span>
-          </button>
+          {auth.user ? (
+            <PageLink className="login" path={tabById("account").path} open={() => navigate("account")}
+              aria-current={account ? "page" : undefined} aria-label="내 정보" title="내 정보">
+              <UserIcon aria-hidden="true" />
+              <span>{auth.name || auth.userId || "내 정보"}</span>
+            </PageLink>
+          ) : (
+            <button className="login" onClick={() => openLogin(tab)}>로그인</button>
+          )}
         </div>
       </header>
       <div className="shell layout">
@@ -428,22 +467,26 @@ function Dashboard({auth}) {
             onClick={() => toggle(false)}
           />
         )}
-        {tab === "glossary" ? (
-          <Glossary {...{query, filter, page, change, navigate, drawer, toggle}} />
+        {account ? (
+          <Account auth={auth} navigate={navigate} />
+        ) : tab === "glossary" ? (
+          <Glossary {...{id, list, query, filter, page, change, navigate, drawer, toggle}} />
         ) : tab === "jobs" || tab === "resume" ? (
-          <Career
-            key={tab}
-            stage={filter === "all" ? "전체" : filter}
-            onStage={(stage) => change(
-              {filter: stage === "전체" ? "all" : stage},
-              {preserveScroll: true}
-            )}
-            authFetch={auth.authFetch}
-            {...{tab, data, update, drawer, toggle, query, navigate}}
-          />
+          <Suspense fallback={<p role="status">불러오는 중…</p>}>
+            <Career
+              key={tab}
+              stage={filter === "all" ? "전체" : filter}
+              onStage={(stage) => change(
+                {filter: stage === "전체" ? "all" : stage},
+                {preserveScroll: true}
+              )}
+              authFetch={auth.authFetch}
+              {...{tab, data, update, drawer, toggle, query, navigate}}
+            />
+          </Suspense>
         ) : (
           <>
-            <aside className={drawer ? "open" : ""}>
+            {!learning && <aside className={drawer ? "open" : ""}>
               <div className="mobile">
                 <button
                   className="mobile"
@@ -459,7 +502,7 @@ function Dashboard({auth}) {
 
               <div className="line">
                 공부 파트
-                {!interview && (
+                {(notes || auth.isAdmin) && (
                   <button
                     aria-label="파트 추가"
                     title="파트 추가"
@@ -470,7 +513,7 @@ function Dashboard({auth}) {
                 )}
               </div>
               {categories.map(category)}
-            </aside>
+            </aside>}
             <main>
               {showMemos &&
                 (memos.loading ? (
@@ -511,6 +554,9 @@ function Dashboard({auth}) {
                           : "학습 완료"}
                       </button>
                     )}
+                    {current.pageId && (
+                      <CopyLink title={current.title} path={viewPath({tab: "interview", id: current.id})} />
+                    )}
                     {canEdit(current.kind) && (
                       <>
                         <button onClick={() => show(current)}>수정</button>
@@ -522,11 +568,7 @@ function Dashboard({auth}) {
                     <button
                       className="link"
                       onClick={() => {
-                        navigate(
-                          original.kind ||
-                            (original === sheet ? "interview" : "blog"),
-                          "all", original.id
-                        );
+                        navigate("interview", "all", original.id);
                       }}
                     >
                       관련 글 · {original.title}
@@ -588,37 +630,20 @@ function Dashboard({auth}) {
                 </Reader>
               ) : (
                 <>
-                  <div className="hero">
+                  {learning ? (
+                    <LearningHome {...{data, groups, filter}} select={filter => change({filter, page: 1})} />
+                  ) : <div className="hero">
                     <div>
-                      <span>
-                        {interview
-                          ? "INTERVIEW GUIDE"
-                          : notes
-                          ? "MY NOTES"
-                          : "ENGINEERING BLOG"}
-                      </span>
-                      <h1>
-                        {interview
-                          ? "백엔드 기술면접 백과"
-                          : notes
-                          ? "내 메모"
-                          : "백엔드 개발 노트"}
-                      </h1>
-                      <p>
-                        {interview
-                          ? `총 ${lessons.length}개 주제 중 ` +
-                            data.done.length +
-                            "개 학습 완료"
-                          : notes
-                          ? "공부하며 떠오른 생각을 가볍게 적어보세요."
-                          : "운영체제부터 분산 시스템까지, 개발하며 마주친 질문을 정리합니다."}
-                      </p>
+                      <span>{notes ? "MY NOTES" : "INTERVIEW GUIDE"}</span>
+                      <h1>{notes ? "내 메모" : "백엔드 기술면접 백과"}</h1>
+                      <p>{notes ? "공부하며 떠오른 생각을 가볍게 적어보세요."
+                        : `총 ${lessons.length}개 주제 중 ${data.done.length}개 학습 완료`}</p>
                     </div>
                     <img src={process.env.PUBLIC_URL + "/pipeline.svg"} alt="" />
-                  </div>
-                  {!notes && filter === "all" && (
+                  </div>}
+                  {!learning && !notes && filter === "all" && (
                     <CoursePicker course={course} done={data.done} pool={pool} random={randomQuestion} read={read}
-                      select={value => change({course: value, page: 1}, {preserveScroll: true})} />
+                      select={value => !auth.user && ["weak", "due"].includes(value) ? promptLogin() : change({course: value, page: 1}, {preserveScroll: true})} />
                   )}
                   {reviewPart && !query && (
                     <section className="course-picker" aria-label="카테고리 복습">
@@ -637,6 +662,7 @@ function Dashboard({auth}) {
                     <h2>
                       {query
                         ? "검색 결과"
+                        : learning ? group.name
                         : filter === "all" && notes
                         ? "전체 메모"
                         : title}{" "}
@@ -656,16 +682,17 @@ function Dashboard({auth}) {
                     >
                       <Squares2X2Icon />
                     </button>
-                    {interview ? (
+                    {interview && (
                       <a
-                        className="primary"
+                        className={auth.isAdmin ? "link" : "primary"}
                         href="?guide=1"
                         target="_blank"
                         rel="noreferrer"
                       >
                         v5 원문
                       </a>
-                    ) : canEdit(tab) && (
+                    )}
+                    {(notes || (interview && auth.isAdmin)) && (
                       <button className="primary" onClick={() => write()}>
                         <PencilSquareIcon />
                         {notes ? "메모 작성" : "글쓰기"}
@@ -680,6 +707,7 @@ function Dashboard({auth}) {
                       <p className="empty">
                         {query
                           ? "검색 결과가 없습니다."
+                          : learning ? ({all: "기술면접 백과에서 글을 읽어 보세요.", saved: "북마크한 학습 글이 없습니다.", due: "오늘 복습할 글이 없습니다.", weak: "이해도를 모름이나 애매함으로 표시한 글이 여기에 모여요."})[filter]
                           : course === "due" ? "오늘 복습할 글이 없습니다."
                           : course === "weak" ? "다시 볼 글이 없습니다."
                           : filter === "saved"
@@ -698,14 +726,16 @@ function Dashboard({auth}) {
           </>
         )}
       </div>
-      {modal === "pending" && <Dialog title="메모 처리 중…" />}
-      {modal === "account" && (
-        <Dialog title={auth.name || "내 계정"} close={() => show(null)}>
-          <button className="primary" onClick={auth.logout}>
-            로그아웃
-          </button>
+      {modal?.returnTab && (
+        <Dialog title="나만의 학습 공간을 만들어보세요" close={() => show(null)}>
+          <p>로그인하면 글을 저장하고, 면접 질문을 복습하고, 나만의 메모를 작성할 수 있어요.</p>
+          <div className="actions">
+            <button className="primary" onClick={() => openLogin(modal.returnTab)}>로그인하기</button>
+            <button onClick={() => openLogin(modal.returnTab, true)}>회원가입</button>
+          </div>
         </Dialog>
       )}
+      {modal === "pending" && <Dialog title="메모 처리 중…" />}
       {modal === "part" && (
         <Dialog title="공부 파트 추가" close={() => show(null)}>
           <form

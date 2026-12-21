@@ -1,15 +1,14 @@
-import {lazy, Suspense, useEffect, useLayoutEffect, useReducer} from "react";
+import {useEffect, useLayoutEffect, useReducer} from "react";
 import {ArrowLeftIcon} from "@heroicons/react/24/outline";
 import {loginDestination, loginRoute, routeAt} from "./routes";
 import ThemeToggle, {useTheme} from "../components/ThemeToggle";
 import {useAuth} from "../features/auth/auth";
 import Login from "../features/auth/Login";
+import Study from "../features/study/Study";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "@fontsource-variable/jetbrains-mono";
 import "../styles/style.css";
 import "../styles/reader.css";
-
-const Study = lazy(() => import("../features/study/Study"));
 
 function NotFound() {
   const theme = useTheme();
@@ -36,7 +35,20 @@ export default function App() {
   const auth = useAuth();
   const [, readLocation] = useReducer(n => n + 1, 0);
   const route = routeAt(window.location.pathname);
-  const needsLogin = !auth.user && route !== loginRoute;
+  const authHash = ["#register", "#recover"].includes(window.location.hash);
+  const needsLogin = !auth.user && route !== loginRoute &&
+    (!route?.public || authHash || auth.socialSignup || auth.error);
+  function openLogin(returnTab, register = false) {
+    const current = routeAt(window.location.pathname);
+    const target = current?.id === returnTab ? current : null;
+    window.history.pushState({returnTab, returnPageId: target?.pageId, returnPart: target?.filter}, "", loginRoute.path + (register ? "#register" : ""));
+    readLocation();
+  }
+  function browse() {
+    window.history.pushState(null, "", "/");
+    auth.dismissError();
+    readLocation();
+  }
   const signedInAtLogin = auth.user && route === loginRoute;
 
   useLayoutEffect(() => {
@@ -49,7 +61,7 @@ export default function App() {
     if (needsLogin) {
       const guide = !!route && new URLSearchParams(window.location.search).has("guide");
       const hash = route && ["#register", "#recover"].includes(window.location.hash) ? window.location.hash : "";
-      window.history.replaceState({returnTab: route?.id, guide}, "", loginRoute.path + hash);
+      window.history.replaceState({returnTab: route?.id, returnPageId: route?.pageId, returnPart: route?.filter, guide}, "", loginRoute.path + hash);
     } else if (signedInAtLogin) {
       window.history.replaceState(null, "", loginDestination());
     } else return;
@@ -62,15 +74,11 @@ export default function App() {
     </div>
   );
   if (auth.checking || needsLogin || signedInAtLogin) return loading;
-  if (!route) return <NotFound />;
-  if (!auth.user) return (
-    <Login login={auth.login} message={auth.error} socialSignup={auth.socialSignup}
+  if (!route || route.missing) return <NotFound />;
+  if (route === loginRoute) return (
+    <Login browse={browse} login={auth.login} message={auth.error} socialSignup={auth.socialSignup}
       needsEmailVerify={auth.needsEmailVerify} verifyAdminCode={auth.verifyAdminCode}
       cancelAdminVerify={auth.cancelAdminVerify} />
   );
-  return (
-    <Suspense fallback={loading}>
-      <Study key={auth.user} auth={auth} />
-    </Suspense>
-  );
+  return <Study key={auth.user} auth={auth} openLogin={openLogin} />;
 }

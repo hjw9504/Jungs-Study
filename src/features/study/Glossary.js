@@ -1,5 +1,7 @@
 import Pagination, {paginate} from "./Pagination";
 import { ArrowRightIcon, BookOpenIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import {viewPath, partPath} from "../../app/routes";
+import {CopyLink, PageLink} from "./PageLink";
 import { terms } from "./data/glossary";
 import { lessons, parts } from "./library";
 import "../../styles/glossary.css";
@@ -24,7 +26,8 @@ function rank(term, search) {
   return term.description.includes(search) ? 3 : -1;
 }
 
-export default function Glossary({query, filter, page, change, navigate, drawer, toggle}) {
+export default function Glossary({id, list, query, filter, page, change, navigate, drawer, toggle}) {
+  const detail = entries.find(entry => entry.pageId === id);
   const search = normalize(query);
   const matches = entries.map(entry => ({entry, rank: rank(entry, search)}))
     .filter(match => match.rank >= 0)
@@ -39,27 +42,49 @@ export default function Glossary({query, filter, page, change, navigate, drawer,
         <div className="line">용어 분류
           <button className="mobile" aria-label="닫기" onClick={() => toggle(false)}><XMarkIcon /></button>
         </div>
-        {categories.map(({id, name, icon: Icon, color}) => (
-          <button key={id} className={id === filter ? "on" : color == null ? "" : "tone" + color}
-            aria-current={id === filter ? "true" : undefined}
-            onClick={() => change({filter: id, page: 1}, {preserveScroll: true})}>
-            <Icon />{name}
-            <small>{id === "all" ? matches.length : matches.filter(({entry}) => entry.lesson.part === id).length}</small>
-          </button>
-        ))}
+        {categories.map(({id, name, icon: Icon, color}) => {
+          const path = partPath("glossary", id) || "/glossary";
+          return (
+            <PageLink key={id} path={path}
+              className={id === filter ? "on" : color == null ? "" : "tone" + color}
+              aria-current={id === filter ? "true" : undefined}
+              open={() => change({filter: id, page: 1, id: null}, {preserveScroll: true})}>
+              <Icon />{name}
+              <small>{id === "all" ? matches.length : matches.filter(({entry}) => entry.lesson.part === id).length}</small>
+            </PageLink>
+          );
+        })}
       </aside>
       <main className="glossary">
-        <h1>개발자 필수 용어</h1>
-        <p>상단에서 한글, 영문, 약어로 검색하세요. 용어마다 실무 예시와 관련 글을 함께 볼 수 있습니다.</p>
-        <div className="line glossary-heading">
-          <h2 aria-live="polite">{selected.name} <em>{results.length}</em></h2>
-          {(query || filter !== "all") && (
-            <button onClick={() => change({filter: "all", query: "", page: 1})}>전체 보기</button>
-          )}
-        </div>
-        {pagination.items.map(({entry}) => (
-          <article key={entry.english}>
-            <h3>{entry.short && <span>{entry.short}</span>}{entry.name}</h3>
+        {detail ? (
+          <div className="line term-tools">
+            <button className="link" onClick={list}>← 목록으로</button>
+            <CopyLink title={detail.name} path={viewPath({tab: "glossary", id})} />
+          </div>
+        ) : (
+          <>
+            <h1>개발자 필수 용어</h1>
+            <p>상단에서 한글, 영문, 약어로 검색하세요. 용어마다 실무 예시와 관련 글을 함께 볼 수 있습니다.</p>
+            <div className="line glossary-heading">
+              <h2 aria-live="polite">{selected.name} <em>{results.length}</em></h2>
+              {(query || filter !== "all") && (
+                <button onClick={() => change({filter: "all", query: "", page: 1})}>전체 보기</button>
+              )}
+            </div>
+          </>
+        )}
+        {(detail ? [{entry: detail}] : pagination.items).map(({entry}) => (
+          <article key={entry.pageId}>
+            {detail ? (
+              <h1>{entry.name}{entry.short && " (" + entry.short + ")"}</h1>
+            ) : (
+              <h3>
+                <PageLink path={viewPath({tab: "glossary", id: entry.pageId})}
+                  open={() => change({id: entry.pageId})}>
+                  {entry.short && <span>{entry.short}</span>}{entry.name}
+                </PageLink>
+              </h3>
+            )}
             <p lang="en">{entry.english}</p>
             <p>{entry.definition}</p>
             <p className="term-example"><strong>예시</strong> {entry.example}</p>
@@ -68,8 +93,8 @@ export default function Glossary({query, filter, page, change, navigate, drawer,
             </button>
           </article>
         ))}
-        {!results.length && <p className="empty">일치하는 용어가 없습니다. 다른 검색어나 분류를 선택하세요.</p>}
-        <Pagination pagination={pagination} change={change} />
+        {!detail && !results.length && <p className="empty">일치하는 용어가 없습니다. 다른 검색어나 분류를 선택하세요.</p>}
+        {!detail && <Pagination pagination={pagination} change={change} />}
       </main>
     </>
   );

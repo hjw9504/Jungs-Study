@@ -267,6 +267,7 @@ export function useAuth() {
   }
 
   function logout() {
+    window.history.replaceState(null, "", loginRoute.path);
     owner.current = null;
     clearSession();
     clearSocialRequest();
@@ -380,5 +381,5 @@ export function useAuth() {
     submit: registerSocial,
     cancel: () => setPendingSignup(null),
   };
-  return { login, logout, checking, error, socialSignup, isAdmin: session?.role === "ADMIN", authFetch: session?.client.authFetch, user: session?.user, name: cookie("name") || cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
+  return { login, logout, checking, error, dismissError: () => setError(""), socialSignup, isAdmin: session?.role === "ADMIN", authFetch: session?.client.authFetch, user: session?.user, name: cookie("name"), userId: cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
 }

@@ -14,7 +14,7 @@ export function Editor({ item, parts, save, close }) {
   }
   return (
     <Dialog
-      title={(note ? "메모" : "공부 기록") + (item.id ? " 수정" : " 작성")}
+      title={(note ? "메모" : "학습 글") + (item.id ? " 수정" : " 작성")}
       close={busy ? null : close}
     >
       <form

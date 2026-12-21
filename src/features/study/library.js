@@ -28,6 +28,7 @@ import {foundations} from "./data/foundations";
 import {questions} from "./data/questions";
 import {cases} from "./data/cases";
 import {highlights} from "./data/highlights";
+import pageIds from "./data/interviewPageIds.json";
 import topics from "./data/interview.json";
 
 export const filters = [
@@ -54,7 +55,7 @@ export const parts = [
   ["ai", "AI Native Engineer", LightBulbIcon, 5],
   ["practice", "개발 실무 · 기술 리딩", CommandLineIcon, 1],
 ].map(([id, name, icon, color]) => ({
-  id: "sec-" + id, name, icon, color,
+  id: "sec-" + id, slug: id, name, icon, color,
   before: reviews[id].before,
   question: reviews[id].question,
   order: reviews[id].groups.flatMap((group, index) =>
@@ -65,11 +66,12 @@ export const parts = [
 export const customPart = (p) => ({ ...p, icon: FolderIcon, color: 2 });
 export const matrix = {
   id: "matrix",
+  slug: "matrix",
   name: "1분 복습",
   icon: AcademicCapIcon,
   color: 3,
 };
-export const sheet = topics.find(t => t.id === "matrix");
+export const sheet = {...topics.find(t => t.id === "matrix"), pageId: pageIds.matrix};
 
 function articles(rows) {
   return rows.map(([id, title, tags, basic, applied, advanced, question, answer]) => ({
@@ -101,7 +103,7 @@ export const lessons = parts.flatMap(part => part.order.map(({id, level}, index)
     lab.name, ...lab.flow.flat(), lab.request, lab.browser, lab.lang, lab.code, lab.check,
   ]);
   return {
-    ...topic, question, answer, part: review.part, review, stage, examples,
+    ...topic, pageId: pageIds[id], question, answer, part: review.part, review, stage, examples,
     highlights: summary,
     searchText: [stage.name, stage.years, question, answer, ...summary, ...searchable].join(" "),
     tags: id === "10.5" ? ["OAuth 2.0", ...topic.tags] : topic.tags,

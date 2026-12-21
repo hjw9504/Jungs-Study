@@ -1,15 +1,16 @@
 import {useLayoutEffect, useRef, useState} from "react";
-import {routeAt, tabById} from "../../app/routes";
+import {routeAt, tabById, viewPath} from "../../app/routes";
 
 export const home = {
-  tab: "blog", quiz: false, filter: "all", course: "all", query: "", grid: false, page: 1, id: null,
+  tab: "interview", quiz: false, filter: "all", course: "all", query: "", grid: false, page: 1, id: null,
 };
 
 function initialView() {
-  return {...home, tab: routeAt(window.location.pathname).id};
+  const route = routeAt(window.location.pathname);
+  return {...home, tab: route.id, filter: route.filter ?? "all", id: route.itemId ?? null};
 }
 
-// Keep search terms and item IDs in this dashboard session, outside the URL.
+// Keep search terms and private item IDs in this dashboard session, outside the URL.
 export default function useStudyHistory(show, toggle, isAdmin) {
   const [view, setView] = useState(initialView);
   const session = useRef(null);
@@ -25,7 +26,7 @@ export default function useStudyHistory(show, toggle, isAdmin) {
     function startHistory() {
       session.current = crypto.randomUUID();
       index.current = 0;
-      history.replaceState({session: session.current, index: 0}, "", tabById(entries.current[0].view.tab).path);
+      history.replaceState({session: session.current, index: 0}, "", viewPath(entries.current[0].view));
     }
     startHistory();
     function restore(event) {
@@ -77,14 +78,14 @@ export default function useStudyHistory(show, toggle, isAdmin) {
     if (Object.keys(patch).every(key => entry.view[key] === next[key])) return;
     if (push) {
       entry.y = window.scrollY;
-      window.history.pushState({session: session.current, index: i + 1}, "", tabById(next.tab).path);
+      window.history.pushState({session: session.current, index: i + 1}, "", viewPath(next));
       const y = preserveScroll ? entry.y : 0;
       entries.current.splice(i + 1, Infinity, {view: next, y});
       index.current++;
       pendingScroll.current = preserveScroll ? null : 0;
     } else {
-      if (entry.view.tab !== next.tab)
-        window.history.replaceState(window.history.state, "", tabById(next.tab).path);
+      if (viewPath(entry.view) !== viewPath(next))
+        window.history.replaceState(window.history.state, "", viewPath(next));
       entry.view = next;
     }
     setView(next);
@@ -92,7 +93,7 @@ export default function useStudyHistory(show, toggle, isAdmin) {
 
   function list() {
     const previous = entries.current[index.current - 1]?.view;
-    if (previous?.tab === "glossary" || (previous?.tab === view.tab && previous.id == null)) {
+    if (previous?.tab === "learning" || (previous?.tab === "glossary" && view.tab !== "glossary") || (previous?.tab === view.tab && previous.id == null)) {
       window.history.back();
     } else {
       pendingScroll.current = 0;

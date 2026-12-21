@@ -12,7 +12,7 @@ fi
 key=/Users/hanjungwoo/.ssh/id_ed25519
 server=linuxuser@64.176.241.143
 
-PUBLIC_URL=. npm run build
+PUBLIC_URL=/ npm run build
 COPYFILE_DISABLE=1 tar --no-xattrs -cvf build.tar ./build
 url="https://jungs-auth.dev/"
 scp -i "$key" build.tar "$server:jungs-study-build.tar"

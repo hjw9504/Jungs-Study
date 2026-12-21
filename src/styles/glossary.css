@@ -40,3 +40,9 @@
 .glossary article button { margin-top: 8px; min-height: 36px; }
 .glossary article button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .glossary article button svg { width: 16px; height: 16px; }
+.glossary h3 a { flex-wrap: wrap; justify-content: flex-start; gap: 6px 12px; }
+.glossary h3 a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.term-tools { flex-wrap: wrap; gap: 12px; }
+.term-tools .copy-link { font-size: var(--ui); color: var(--blue); }
+.manual-link { flex-basis: 100%; font-size: var(--caption); }
+.manual-link input { width: 100%; }
