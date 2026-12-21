@@ -89,6 +89,7 @@ test("personal article and linked note survive remount", async () => {
     }
     return response(rows);
   });
+  window.history.replaceState(null, "", "/interview");
   await signedIn("ADMIN");
   click(".heading .primary");
   input("dialog input", "테스트 글");
@@ -133,6 +134,7 @@ test("login request and logout", async () => {
 });
 
 test("custom study part, search and grid", async () => {
+  window.history.replaceState(null, "", "/interview");
   await signedIn("ADMIN");
   click('[aria-label="파트 추가"]');
   input("dialog input", "리액트");
@@ -240,16 +242,16 @@ test("cookies alone cannot open the dashboard", async () => {
 test("expired session hides the dashboard", async () => {
   jest.useFakeTimers();
   await signedIn();
-  expect(el(".story")).toBeTruthy();
+  expect(el(".home-page")).toBeTruthy();
   act(() => jest.advanceTimersByTime(3600001));
-  expect(el(".story")).toBeNull();
+  expect(el(".home-page")).toBeNull();
   expect(window.location.pathname).toBe("/login");
   expect(el("form")).toBeTruthy();
 });
 
 test.each(["kakao", "naver", "google"])("linked %s login", async provider => {
   const app = "https://jungs-auth.dev/";
-  expect(startSocial(provider, "http://64.176.241.143")).toBe(app + "interview#social=" + provider);
+  expect(startSocial(provider, "http://64.176.241.143")).toBe(app + "#social=" + provider);
   const url = startSocial(provider, "https://jungs-auth.dev");
   const redirectUri = new URL(url, app).searchParams.get("redirectUri");
   expect(redirectUri).toBe(app);
@@ -267,10 +269,10 @@ test.each(["kakao", "naver", "google"])("linked %s login", async provider => {
   ]);
   for (const [, request] of fetch.mock.calls)
     expect(JSON.parse(request.body)).toEqual({ idp_type: provider, idp_token: "test" });
-  expect(window.location.pathname).toBe("/interview");
+  expect(window.location.pathname).toBe("/");
   expect(sessionStorage.getItem("idp_redirect")).toBeNull();
   expect(window.location.hash + window.location.search).toBe("");
-  expect(el(".story")).toBeTruthy();
+  expect(el(".home-page")).toBeTruthy();
 });
 
 async function beginSocialSignup(provider) {
@@ -305,7 +307,7 @@ test.each(["kakao", "naver", "google"])("new %s account joins after consent and 
   const body = {idp_type: provider, idp_token: "signup-token"};
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({...body, name: "홍길동", email: "test@example.com"});
   expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual(body);
-  expect(el(".story")).toBeTruthy();
+  expect(el(".home-page")).toBeTruthy();
   expect(document.cookie).toContain("accessToken=example");
   expect(JSON.stringify(sessionStorage)).not.toContain("signup-token");
 });
@@ -361,7 +363,7 @@ test("theme toggle persists from login to dashboard and remount", async () => {
   expect(el("header .theme-toggle").getAttribute("aria-pressed")).toBe("true");
   click("header .theme-toggle");
   expect(document.documentElement.dataset.theme).toBe("light");
-  expect(el(".story")).toBeTruthy();
+  expect(el(".home-page")).toBeTruthy();
 });
 
 test("failed refresh closes the dashboard", async () => {
@@ -379,7 +381,7 @@ test("logout in another tab closes the dashboard", async () => {
   await signedIn();
   document.cookie = "accessToken=; Max-Age=0; Path=/";
   act(() => { window.dispatchEvent(new Event("storage")); });
-  expect(el(".story")).toBeNull();
+  expect(el(".home-page")).toBeNull();
   expect(el("form")).toBeTruthy();
 });
 
@@ -559,6 +561,7 @@ test.each(["ADMIN", "USER", "admin", undefined])("writing and career menus after
       "/api/user/login", "/api/email/auth/code", "/api/email/verify/code",
     ]);
   }
+  click('nav a[href="/interview"]');
   expect(el(".heading").textContent.includes("글쓰기")).toBe(role === "ADMIN");
   for (const title of ["채용 공고", "이력서 준비"]) {
     expect(el("nav").textContent.includes(title)).toBe(role === "ADMIN");
@@ -578,7 +581,7 @@ test("refresh losing ADMIN closes the active career screen", async () => {
   await act(async () => { jest.advanceTimersByTime(3300000); });
   expect(el("nav").textContent).not.toContain("채용 공고");
   expect(el("nav").textContent).not.toContain("이력서 준비");
-  expect(el(".story")).toBeTruthy();
+  expect(el(".home-page")).toBeTruthy();
   expect(fetch.mock.calls.filter(([path]) => path === "/api/my-career")).toHaveLength(1);
 });
 
@@ -613,6 +616,7 @@ test("back and forward restore the tab, search, list layout and detail", async (
 });
 
 test("sidebar filters keep the scroll position while opening a post starts at the top", async () => {
+  window.history.replaceState(null, "", "/interview");
   await signedIn();
   window.scrollY = 320;
   click("aside .tone0:not(.on)");
@@ -654,6 +658,7 @@ test("back restores career filters and previous tabs", async () => {
 });
 
 test("one back clears a whole search from the first screen", async () => {
+  window.history.replaceState(null, "", "/interview");
   await signedIn();
   input("header input", "테");
   input("header input", "테스트");
@@ -672,7 +677,7 @@ test("leaving notes during a pending detail request keeps the previous page", as
   click(".story");
   await traverse();
   await act(async () => { finish(response(row)); });
-  expect(el("nav .selected").textContent).toBe("기술면접 백과");
+  expect(el("nav .selected").textContent).toBe("홈");
   expect(el("dialog")).toBeNull();
   expect(el(".reader")).toBeNull();
   await traverse(() => window.history.forward());
@@ -680,6 +685,7 @@ test("leaving notes during a pending detail request keeps the previous page", as
 });
 
 test("going back restores scroll and branching discards forward entries", async () => {
+  window.history.replaceState(null, "", "/interview");
   await signedIn();
   window.scrollY = 384;
   click(".story");
@@ -697,6 +703,7 @@ test("non-admins can read existing posts and write notes without editing posts",
     items: [{id: "post", kind: "blog", title: "기존 글", text: "본문", part: "sec-cs"}],
     folders: [], saved: [], done: [],
   }));
+  window.history.replaceState(null, "", "/interview");
   await signedIn("USER");
   click(".story");
   expect(el(".reader h1").textContent).toBe("기존 글");
@@ -708,6 +715,7 @@ test("non-admins can read existing posts and write notes without editing posts",
 test("refresh losing ADMIN closes the post editor", async () => {
   jest.useFakeTimers();
   document.cookie = "refreshToken=test; Path=/";
+  window.history.replaceState(null, "", "/interview");
   await signedIn("ADMIN");
   click(".heading .primary");
   expect(el("dialog")).toBeTruthy();
@@ -718,6 +726,7 @@ test("refresh losing ADMIN closes the post editor", async () => {
 });
 
 test("reader controls persist size and theme, and focus is temporary", async () => {
+  window.history.replaceState(null, "", "/interview");
   await signedIn();
   click(".story");
   click('[aria-label="읽기 설정"]');
@@ -795,6 +804,7 @@ test("category review covers every lesson once, with three progressive levels", 
 });
 
 test("interview follows category order through next, back and completion", async () => {
+  window.history.replaceState(null, "", "/interview");
   await signedIn();
   click('aside a[href="/msa"]');
   expect(el('[aria-label="카테고리 복습"]').textContent).toContain("0 / 5 완료");
@@ -894,6 +904,7 @@ test("removing the last bookmark on a page falls back to the preceding page", as
   localStorage.setItem("jungs.study.member.22", JSON.stringify({
     items: [], folders: [], saved: lessons.slice(0, 9).map(item => item.id), done: [],
   }));
+  window.history.replaceState(null, "", "/interview");
   await signedIn();
   click("aside > button:nth-of-type(2)");
   click('[aria-label="다음 페이지"]');
@@ -1145,7 +1156,7 @@ test("each tab has a shareable path and navigation restores paths across a reloa
   mockCareerServer();
   await signedIn("ADMIN");
   expect(Array.from(document.querySelectorAll("nav a"), a => a.pathname)).toEqual([
-    "/interview", "/glossary", "/learning", "/memo", "/career", "/profile",
+    "/", "/interview", "/glossary", "/learning", "/memo", "/career", "/profile",
   ]);
   click('nav a[href="/interview"]');
   input("header input", "Spring");
@@ -1165,14 +1176,14 @@ test("each tab has a shareable path and navigation restores paths across a reloa
   await traverse(() => window.history.forward());
   expect(el("nav .selected").textContent).toBe("이력서 준비");
   click(".brand");
-  expect(window.location.pathname).toBe("/interview");
+  expect(window.location.pathname).toBe("/");
 });
 
 test.each(["/career", "/profile"])("non-admin direct visit to %s opens home without private requests", async path => {
   window.history.replaceState(null, "", path);
   await signedIn("USER");
-  expect(window.location.pathname).toBe("/interview");
-  expect(el("nav .selected").textContent).toBe("기술면접 백과");
+  expect(window.location.pathname).toBe("/");
+  expect(el("nav .selected").textContent).toBe("홈");
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/token/verify"]);
 });
 
@@ -1215,8 +1226,8 @@ test.each(["/login", "/login/", "/account", "/memo", "/profile", "/career", "/le
 test("signed-in users opening /login go to the dashboard", async () => {
   window.history.replaceState(null, "", "/login");
   await signedIn("USER");
-  expect(window.location.pathname).toBe("/interview");
-  expect(el(".story")).toBeTruthy();
+  expect(window.location.pathname).toBe("/");
+  expect(el(".home-page")).toBeTruthy();
 });
 
 test("login restores the requested tab after reload, logout returns to /login", async () => {
@@ -1372,6 +1383,7 @@ test("the full course visits each part once and stages partition the same topics
 });
 
 test("a part ends with a handoff and back restores the previous part", async () => {
+  window.history.replaceState(null, "", "/interview");
   await signedIn();
   click('aside a[href="/start"]');
   act(() => Array.from(document.querySelectorAll(".story")).at(-1).click());
@@ -1525,10 +1537,10 @@ test("recovery stays on email verification when the token response is invalid", 
 test.each(["/", "/interview", "/glossary"])("guests browse %s without private data", async path => {
   window.history.replaceState(null, "", path);
   await mount();
-  expect(el("nav .selected").pathname).toBe(path === "/" ? "/interview" : path);
+  expect(el("nav .selected").pathname).toBe(path);
   expect(document.querySelectorAll("nav [aria-label*='로그인 필요']")).toHaveLength(2);
   expect(el(".admin-menu")).toBeNull();
-  click(path === "/glossary" ? ".glossary article button" : ".story");
+  click(path === "/" ? ".home-article" : path === "/glossary" ? ".glossary article button" : ".story");
   expect(el(".reader")).toBeTruthy();
   click(".bookmark");
   expect(el("dialog").textContent).toContain("로그인하기");
@@ -1539,7 +1551,7 @@ test.each(["/", "/interview", "/glossary"])("guests browse %s without private da
 test("locked learning tab returns after sign-in and tracks reading and review", async () => {
   await mount();
   click('nav a[href="/learning"]');
-  expect(window.location.pathname).toBe("/interview");
+  expect(window.location.pathname).toBe("/");
   click("dialog .primary");
   fetch.mockResolvedValueOnce(response({access_token: "example", member_id: 22}));
   input("[name=id]", "study");
@@ -1591,6 +1603,7 @@ test("guests can read the original interview guide", async () => {
 });
 
 test("browsing after logout hides personal progress and prevents writes", async () => {
+  window.history.replaceState(null, "", "/interview");
   await signedIn("ADMIN");
   click(".bookmark");
   click(".story");
@@ -1599,6 +1612,8 @@ test("browsing after logout hides personal progress and prevents writes", async 
   click(".login");
   click(".account-page .logout");
   click(".browse-link");
+  expect(el(".home-resume")).toBeNull();
+  click('nav a[href="/interview"]');
   expect(el(".bookmark").getAttribute("aria-pressed")).toBe("false");
   expect(el(".done")).toBeNull();
   expect(el(".admin-menu")).toBeNull();
@@ -1702,6 +1717,7 @@ test("home opens the interview guide and each built-in part has a stable address
   const {routeAt, viewPath} = require("./routes");
   await mount();
   expect(el("nav").textContent).not.toContain("공부 기록");
+  click('nav a[href="/interview"]');
   expect(window.location.pathname).toBe("/interview");
   for (const [tab, base, categories] of [
     ["interview", "/interview", [...parts, matrix]],
@@ -1720,6 +1736,7 @@ test("home opens the interview guide and each built-in part has a stable address
 });
 
 test("part reload, article URL and list return preserve the selected part", async () => {
+  window.history.replaceState(null, "", "/interview");
   await mount();
   click('aside a[href="/spring"]');
   expect(window.location.pathname).toBe("/spring");
@@ -1736,7 +1753,7 @@ test("part reload, article URL and list return preserve the selected part", asyn
   click('aside a[href="/matrix"]');
   expect(el(".story").pathname).toBe("/matrix/10135");
   click(".brand");
-  expect(window.location.pathname).toBe("/interview");
+  expect(window.location.pathname).toBe("/");
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -1876,4 +1893,82 @@ test("direct term link restores category after refresh, login and return to list
   click(".term-tools button");
   expect(window.location.pathname).toBe("/glossary/jvm");
   expect(el(".glossary-heading").textContent).toContain("JVM");
+});
+
+test("home shows today's question, expands the subject list and opens a category", async () => {
+  await mount();
+  expect(window.location.pathname).toBe("/");
+  expect(el("nav .selected").textContent).toBe("홈");
+  expect(el(".home-question > p").textContent).toBeTruthy();
+  expect(el(".home-question details p").textContent).toBeTruthy();
+  expect(document.querySelectorAll(".home-grid a")).toHaveLength(8);
+  click(".home-topics button");
+  expect(document.querySelectorAll(".home-grid a")).toHaveLength(parts.length);
+  click('.home-grid a[href="/ai"]');
+  expect(window.location.pathname).toBe("/ai");
+  expect(el("aside .on").textContent).toContain("AI");
+  click(".brand");
+  expect(el(".home-page")).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("home searches both libraries, restores the query and handles no matches", async () => {
+  await mount();
+  input(".home-search input", "JWT");
+  expect(document.querySelectorAll(".home-results")).toHaveLength(2);
+  const term = el('.home-result[href^="/glossary/"]');
+  expect(term).toBeTruthy();
+  click('.home-result[href^="/glossary/"]');
+  expect(window.location.pathname).toBe(term.pathname);
+  await traverse(() => el(".term-tools button").click());
+  expect(el(".home-search input").value).toBe("JWT");
+  click(".home-result");
+  expect(el(".reader")).toBeTruthy();
+  await traverse();
+  input(".home-search input", "없는검색어123456");
+  expect(el(".home-page .empty")).toBeTruthy();
+  input(".home-search input", "");
+  expect(el(".home-topics")).toBeTruthy();
+});
+
+test("home resumes a signed-in member's latest article", async () => {
+  await signedIn();
+  expect(el(".home-resume")).toBeNull();
+  click(".home-article");
+  const path = window.location.pathname;
+  const title = el(".reader h1").textContent;
+  click(".brand");
+  expect(el(".home-resume").textContent).toContain(title);
+  click(".home-resume");
+  expect(window.location.pathname).toBe(path);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/token/verify"]);
+});
+
+test.each(["ADMIN", "USER"])("mobile admin links respect permissions and resize for %s", async role => {
+  const original = window.matchMedia;
+  const media = new EventTarget();
+  media.matches = true;
+  window.matchMedia = () => media;
+  try {
+    mockCareerServer();
+    await signedIn(role);
+    expect(el(".admin-menu")).toBeNull();
+    if (role === "USER") {
+      expect(el(".admin-shortcuts")).toBeNull();
+      expect(el('a[href="/career"], a[href="/profile"]')).toBeNull();
+      return;
+    }
+    for (const [path, title] of [["/career", "채용 공고"], ["/profile", "이력서 준비"]]) {
+      await clickAsync('.admin-shortcuts a[href="' + path + '"]');
+      expect(window.location.pathname).toBe(path);
+      expect(el(".hero h1").textContent).toBe(title);
+      expect(el(".admin-shortcuts .selected").textContent).toBe(title);
+    }
+    media.matches = false;
+    act(() => media.dispatchEvent(new Event("change")));
+    expect(el(".admin-shortcuts")).toBeNull();
+    expect(el(".admin-menu summary").textContent).toContain("이력서 준비");
+  } finally {
+    window.matchMedia = original;
+  }
 });

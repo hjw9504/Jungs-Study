@@ -1,8 +1,15 @@
-import {useEffect, useRef} from "react";
+import {useEffect, useRef, useState} from "react";
 import {ChevronDownIcon, LockClosedIcon} from "@heroicons/react/24/outline";
 import {tabs} from "../../app/routes";
 
 export default function Navigation({tab, auth, navigate}) {
+  const [media] = useState(() => window.matchMedia?.("(max-width: 940px)"));
+  const [compact, setCompact] = useState(Boolean(media?.matches));
+  useEffect(() => {
+    const resize = () => setCompact(media.matches);
+    media?.addEventListener?.("change", resize);
+    return () => media?.removeEventListener?.("change", resize);
+  }, [media]);
   const menu = useRef(null);
   const strip = useRef(null);
   useEffect(() => {
@@ -12,7 +19,7 @@ export default function Navigation({tab, auth, navigate}) {
     const item = selected.getBoundingClientRect();
     if (item.right > bounds.right) strip.current.scrollLeft += item.right - bounds.right;
     if (item.left < bounds.left) strip.current.scrollLeft -= bounds.left - item.left;
-  }, [tab]);
+  }, [tab, compact]);
   const admin = tabs.filter(t => t.adminOnly);
   useEffect(() => {
     if (!menu.current) return;
@@ -22,8 +29,12 @@ export default function Navigation({tab, auth, navigate}) {
       if (!element.contains(event.target)) element.open = false;
     }
     document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, [tab, auth.isAdmin]);
+    document.addEventListener("focusin", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("focusin", close);
+    };
+  }, [tab, auth.isAdmin, compact]);
 
   function link(t) {
     const locked = !auth.user && !t.public;
@@ -46,19 +57,21 @@ export default function Navigation({tab, auth, navigate}) {
   return (
     <nav aria-label="주요 메뉴">
       <div ref={strip} className="tab-strip">{tabs.filter(t => !t.adminOnly && !t.accountOnly).map(link)}</div>
-      {auth.isAdmin && (
+      {auth.isAdmin && (compact ? (
+        <div className="admin-shortcuts" role="group" aria-label="관리자 메뉴">
+          {admin.map(link)}
+        </div>
+      ) : (
         <details ref={menu} className="admin-menu" onKeyDown={event => {
           if (event.key === "Escape") {
             menu.current.open = false;
             menu.current.querySelector("summary").focus();
           }
-        }} onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
         }}>
           <summary>{admin.find(t => t.id === tab)?.name || "관리"} <ChevronDownIcon /></summary>
           <div>{admin.map(link)}</div>
         </details>
-      )}
+      ))}
     </nav>
   );
 }

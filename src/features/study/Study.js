@@ -6,6 +6,7 @@ import {CopyLink, PageLink} from "./PageLink";
 import Account from "../auth/Account";
 import Glossary from "./Glossary";
 import Navigation from "./Navigation";
+import Home from "./Home";
 import LearningHome, {dayNumber} from "./LearningHome";
 import React, {lazy, Suspense, useEffect, useState} from "react";
 
@@ -53,7 +54,7 @@ function inCourse(item, course, rating) {
 
 const empty = {items: [], folders: [], saved: [], done: []};
 export default function Study(props) {
-  if (routeAt(window.location.pathname)?.id === "interview" && new URLSearchParams(window.location.search).has("guide"))
+  if (["home", "interview"].includes(routeAt(window.location.pathname)?.id) && new URLSearchParams(window.location.search).has("guide"))
     return (
       <iframe
         title="기술면접 백과 원문"
@@ -81,7 +82,8 @@ function Dashboard({auth, openLogin}) {
   const {view, change, list, isCurrent} = useStudyHistory(show, toggle, auth.isAdmin);
   const {tab, filter, course, query, grid, page, id} =
     visibleTabs.some((t) => t.id === view.tab) ? view : home;
-  const account = tab === "account",
+  const landing = tab === "home",
+    account = tab === "account",
     learning = tab === "learning",
     notes = tab === "notes",
     interview = tab === "interview";
@@ -112,15 +114,16 @@ function Dashboard({auth, openLogin}) {
   );
   const personal = data.items.filter((x) => x.kind === (interview ? "blog" : tab));
   const ratings = data.ratings || {};
-  const library = learning ? [...lessons, sheet, ...data.items.filter(x => x.kind === "blog")] : [];
+  const library = learning || landing ? [...lessons, sheet, ...data.items.filter(x => x.kind === "blog")] : [];
+  const recent = (data.recent || []).map(id => library.find(x => x.id === id)).filter(Boolean);
   const groups = learning && [
-    {id: "all", name: "최근 본 글", items: (data.recent || []).map(id => library.find(x => x.id === id)).filter(Boolean)},
+    {id: "all", name: "최근 본 글", items: recent},
     {id: "saved", name: "북마크", items: library.filter(x => data.saved.includes(x.id))},
     {id: "due", name: "오늘의 복습", items: lessons.filter(x => inCourse(x, "due", ratings[x.id]))},
     {id: "weak", name: "취약 질문", items: lessons.filter(x => inCourse(x, "weak", ratings[x.id]))},
   ];
   const group = learning && groups.find(x => x.id === filter);
-  const all = learning ? group.items : interview
+  const all = landing && query.trim() ? lessons : learning ? group.items : interview
     ? [...personal, ...lessons, sheet]
     : notes
     ? remote.concat(personal)
@@ -419,18 +422,18 @@ function Dashboard({auth, openLogin}) {
         <div className="shell">
           <button
             className="mobile"
-            hidden={learning || account}
+            hidden={landing || learning || account}
             aria-label="파트 목록"
             onClick={() => toggle(true)}
           >
             <Bars3Icon />
           </button>
-          <button className="brand" onClick={() => navigate("interview")}>
+          <PageLink className="brand" path="/" open={() => navigate("home")}>
             <img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />
             Jungs Tech
-          </button>
+          </PageLink>
           <Navigation {...{tab, auth, navigate}} />
-          {!account && (
+          {!landing && !account && (
             <label className="search">
               <MagnifyingGlassIcon />
               <input
@@ -467,7 +470,9 @@ function Dashboard({auth, openLogin}) {
             onClick={() => toggle(false)}
           />
         )}
-        {account ? (
+        {landing ? (
+          <Home {...{query, change, navigate}} articles={results} recent={recent[0]} />
+        ) : account ? (
           <Account auth={auth} navigate={navigate} />
         ) : tab === "glossary" ? (
           <Glossary {...{id, list, query, filter, page, change, navigate, drawer, toggle}} />

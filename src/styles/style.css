@@ -1018,14 +1018,32 @@ dialog:has(.resume-detail), dialog:has(form .resume-body) { width: min(740px, 94
 }
 .learning-filters button[aria-pressed="true"] { border-color: var(--blue); background: var(--active); }
 @media (max-width: 940px) {
-  .tab-strip { flex: 1; }
+  .tab-strip { flex: 1; min-width: 0; }
+  nav:has(.admin-shortcuts) { flex-wrap: wrap; height: auto; row-gap: 2px; }
+  nav:has(.admin-shortcuts) .tab-strip { height: 44px; flex-basis: 100%; }
+  .admin-shortcuts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    gap: 6px;
+    padding-bottom: 8px;
+  }
+  .admin-shortcuts a {
+    min-height: 44px;
+    background: var(--surface);
+    color: var(--blue);
+    border-radius: 9px;
+    font-weight: 600;
+  }
+  .admin-shortcuts a.selected { color: white; background: var(--blue); }
 }
 @media (max-width: 640px) {
   .learning-filters { grid-template-columns: repeat(2, 1fr); font-size: var(--caption); }
   .activity { gap: 2px; }
   header .search { width: 32px; padding-inline: 6px; }
   header .search:focus-within { width: 84%; }
-  nav { gap: 12px; }
+  nav { column-gap: 12px; }
+  .tab-strip { gap: 12px; }
 }
 
 header nav + .theme-toggle { margin-left: auto; }

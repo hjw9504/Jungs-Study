@@ -26,12 +26,16 @@ function rank(term, search) {
   return term.description.includes(search) ? 3 : -1;
 }
 
-export default function Glossary({id, list, query, filter, page, change, navigate, drawer, toggle}) {
-  const detail = entries.find(entry => entry.pageId === id);
+export function searchTerms(query) {
   const search = normalize(query);
-  const matches = entries.map(entry => ({entry, rank: rank(entry, search)}))
+  return entries.map(entry => ({entry, rank: rank(entry, search)}))
     .filter(match => match.rank >= 0)
     .sort((a, b) => a.rank - b.rank);
+}
+
+export default function Glossary({id, list, query, filter, page, change, navigate, drawer, toggle}) {
+  const detail = entries.find(entry => entry.pageId === id);
+  const matches = searchTerms(query);
   const results = matches.filter(({entry}) => filter === "all" || entry.lesson.part === filter);
   const pagination = paginate(results, page);
   const categories = [{id: "all", name: "전체 용어", icon: BookOpenIcon}, ...parts];

@@ -2,7 +2,7 @@ import {useLayoutEffect, useRef, useState} from "react";
 import {routeAt, tabById, viewPath} from "../../app/routes";
 
 export const home = {
-  tab: "interview", quiz: false, filter: "all", course: "all", query: "", grid: false, page: 1, id: null,
+  tab: "home", quiz: false, filter: "all", course: "all", query: "", grid: false, page: 1, id: null,
 };
 
 function initialView() {
@@ -93,7 +93,7 @@ export default function useStudyHistory(show, toggle, isAdmin) {
 
   function list() {
     const previous = entries.current[index.current - 1]?.view;
-    if (previous?.tab === "learning" || (previous?.tab === "glossary" && view.tab !== "glossary") || (previous?.tab === view.tab && previous.id == null)) {
+    if (previous?.tab === "home" || previous?.tab === "learning" || (previous?.tab === "glossary" && view.tab !== "glossary") || (previous?.tab === view.tab && previous.id == null)) {
       window.history.back();
     } else {
       pendingScroll.current = 0;

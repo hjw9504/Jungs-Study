@@ -1,4 +1,5 @@
 [
+  {"id": "home", "path": "/", "name": "홈", "public": true},
   {"id": "interview", "path": "/interview", "name": "기술면접 백과", "public": true},
   {"id": "glossary", "path": "/glossary", "name": "개발 용어", "public": true},
   {"id": "learning", "path": "/learning", "name": "내 학습"},
