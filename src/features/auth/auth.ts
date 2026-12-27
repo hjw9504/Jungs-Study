@@ -146,8 +146,8 @@ function clearSocialRequest() {
 async function socialResult(params: URLSearchParams) {
   const request = clearSocialRequest();
   const idpType = params.get("idp_type")?.toLowerCase();
-  const idp_token = params.get("idp_token");
-  if (!idp_token || params.getAll("idp_token").length !== 1 || params.getAll("idp_type").length !== 1 ||
+  const state = params.get("state");
+  if (!state?.trim() || state === "null" || params.has("idp_token") || params.getAll("state").length !== 1 || params.getAll("idp_type").length !== 1 ||
       !Number.isFinite(request?.time) || request.time > Date.now() || request.provider !== idpType ||
       Date.now() >= request.time + socialLifetime || !idpType || !Object.hasOwn(providers, idpType))
     throw Error("간편 로그인을 다시 시작해 주세요.");
@@ -155,7 +155,10 @@ async function socialResult(params: URLSearchParams) {
   const tab = routeAt(target.pathname);
   const path = tab?.id ? tab.path : "/";
   window.history.replaceState(null, "", path + (target.searchParams.has("guide") ? "?guide=1" : ""));
-  const body = { idp_type: idpType, idp_token };
+  const verified = await post("oauth/token/verify/" + idpType, { state });
+  if (!verified?.idp_user_id || verified.idp_type !== idpType)
+    throw Error("간편 로그인 검증에 실패했습니다. 다시 시도해 주세요.");
+  const body = { state, idpType };
   const linked = await post("oauth/check/idp/register", body);
   if (linked === false) return { signup: { body, expires: request.time + socialLifetime } };
   if (linked !== true) throw Error("계정 연결 상태를 확인할 수 없습니다. 다시 시도해 주세요.");
@@ -274,7 +277,7 @@ export function useAuth() {
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
   const [pendingAdmin, setPendingAdmin] = useState<LoginResult | null>(null);
-  const [pendingSignup, setPendingSignup] = useState<{body: {idp_type: string; idp_token: string}; expires: number} | null>(null);
+  const [pendingSignup, setPendingSignup] = useState<{body: {state: string; idpType: string}; expires: number} | null>(null);
 
   function signIn(data: LoginResult) {
     sessionClient(persist(data), owner, setSession, setError).publish();
@@ -342,7 +345,7 @@ export function useAuth() {
       const route = routeAt(window.location.pathname);
       const query = new URLSearchParams(window.location.search);
       const hash = new URLSearchParams(window.location.hash.slice(1));
-      const callbacks = [query, hash].filter(p => p.has("idp_token") || p.has("idp_type"));
+      const callbacks = [query, hash].filter(p => p.has("state") || p.has("idp_token") || p.has("idp_type"));
       if (callbacks.length) {
         window.history.replaceState(null, "", new URL(studyUrl).pathname);
         if (!route || callbacks.length !== 1 || query.has("social") || hash.has("social")) {
@@ -421,7 +424,7 @@ export function useAuth() {
     };
   }, [session]);
   const socialSignup = pendingSignup && {
-    provider: providers[pendingSignup.body.idp_type],
+    provider: providers[pendingSignup.body.idpType],
     submit: registerSocial,
     cancel: () => setPendingSignup(null),
   };

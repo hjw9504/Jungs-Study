@@ -285,15 +285,17 @@ test.each(["kakao", "naver", "google"])("linked %s login", async provider => {
   expect(saved).toMatchObject({ provider, redirect: "/" });
   expect(saved.expires).toBeGreaterThan(Date.now());
   expect(url).toContain("/oauth/" + provider + "?redirectUri=");
-  window.history.replaceState(null, "", "/#idp_token=test&idp_type=" + provider + "&redirect=/");
-  fetch.mockResolvedValueOnce(response(true))
+  window.history.replaceState(null, "", "/#state=test&idp_type=" + provider + "&redirect=/");
+  fetch.mockResolvedValueOnce(response({idp_type: provider, idp_user_id: "123"}))
+    .mockResolvedValueOnce(response(true))
     .mockResolvedValueOnce(response({ access_token: "example", member_id: 22 }));
   await mount();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-    "/api/oauth/check/idp/register", "/api/user/idp/login"
+    "/api/oauth/token/verify/" + provider, "/api/oauth/check/idp/register", "/api/user/idp/login"
   ]);
-  for (const [, request] of fetch.mock.calls)
-    expect(JSON.parse(request.body)).toEqual({ idp_type: provider, idp_token: "test" });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({state: "test"});
+  for (const [, request] of fetch.mock.calls.slice(1))
+    expect(JSON.parse(request.body)).toEqual({state: "test", idpType: provider});
   expect(window.location.pathname).toBe("/");
   expect(sessionStorage.getItem("idp_redirect")).toBeNull();
   expect(window.location.hash + window.location.search).toBe("");
@@ -302,8 +304,9 @@ test.each(["kakao", "naver", "google"])("linked %s login", async provider => {
 
 async function beginSocialSignup(provider: string) {
   startSocial(provider, "https://jungs-auth.dev");
-  window.history.replaceState(null, "", "/?idp_type=" + provider + "&idp_token=signup-token");
-  fetch.mockResolvedValueOnce(response(false));
+  window.history.replaceState(null, "", "/?idp_type=" + provider + "&state=signup-state");
+  fetch.mockResolvedValueOnce(response({idp_type: provider, idp_user_id: "123"}))
+    .mockResolvedValueOnce(response(false));
   await mount();
 }
 
@@ -322,26 +325,28 @@ test.each(["kakao", "naver", "google"])("new %s account joins after consent and 
   expect(query(".story")).toBeNull();
   fillSocialProfile();
   expect(query("[name=user_pw]")).toBeNull();
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
   fetch.mockResolvedValueOnce(response(null))
     .mockResolvedValueOnce(response({access_token: "example", member_id: 22, role: "USER"}));
   await clickAsync(".signup .primary");
   expect(fetch.mock.calls.map(([path]) => path)).toEqual([
-    "/api/oauth/check/idp/register", "/api/user/idp/register", "/api/user/idp/login",
+    "/api/oauth/token/verify/" + provider, "/api/oauth/check/idp/register", "/api/user/idp/register", "/api/user/idp/login",
   ]);
-  const body = {idp_type: provider, idp_token: "signup-token"};
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({...body, name: "홍길동", email: "test@example.com"});
-  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual(body);
+  const body = {state: "signup-state", idpType: provider};
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({state: body.state});
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(body);
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({...body, name: "홍길동", email: "test@example.com"});
+  expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual(body);
   expect(el(".home-page")).toBeTruthy();
   expect(document.cookie).toContain("accessToken=example");
-  expect(JSON.stringify(sessionStorage)).not.toContain("signup-token");
+  expect(JSON.stringify(sessionStorage)).not.toContain("signup-state");
 });
 
 test("cancelling a pending social signup returns to login without registering", async () => {
   await beginSocialSignup("google");
   click(".auth-switch button");
   expect(el("[name=password]")).toBeTruthy();
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
   expect(sessionStorage.getItem("jungs.study.oauth")).toBeNull();
 });
 
@@ -352,7 +357,7 @@ test("failed social signup keeps the profile, failed automatic login prevents re
   await clickAsync(".signup .primary");
   expect(el('[role="alert"]').textContent).toContain("회원가입에 실패");
   expect(el<HTMLInputElement>("[name=email]").value).toBe("test@example.com");
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
   fetch.mockResolvedValueOnce(response("success")).mockResolvedValueOnce({ok: false, status: 401});
   await clickAsync(".signup .primary");
   expect(el('[role="alert"]').textContent).toContain("회원가입은 완료");
@@ -367,14 +372,17 @@ test("expired social signup cannot create an account", async () => {
   fillSocialProfile();
   act(() => jest.advanceTimersByTime(600001));
   await clickAsync(".signup .primary");
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
   expect(el('[role="alert"]').textContent).toContain("만료");
 });
 
 test.each([
-  "/?idp_type=google&idp_token=a&idp_token=b",
-  "/?idp_type=google&idp_token=a#idp_type=google&idp_token=b",
-  "/?idp_type=google&idp_token=a#social=google",
+  "/?idp_type=google&idp_token=legacy",
+  "/?idp_type=google&state=a&idp_token=legacy",
+  "/?idp_type=google&state=null",
+  "/?idp_type=google&state=a&state=b",
+  "/?idp_type=google&state=a#idp_type=google&state=b",
+  "/?idp_type=google&state=a#social=google",
 ])("ambiguous callback is removed before sending credentials: %s", async url => {
   startSocial("google", "https://jungs-auth.dev");
   window.history.replaceState(null, "", url);
@@ -382,6 +390,16 @@ test.each([
   expect(fetch).not.toHaveBeenCalled();
   expect(window.location.search + window.location.hash).toBe("");
   expect(sessionStorage.getItem("jungs.study.oauth")).toBeNull();
+});
+
+test("failed state verification stops before the account lookup", async () => {
+  startSocial("google", "https://jungs-auth.dev");
+  window.history.replaceState(null, "", "/#state=check&idp_type=google");
+  fetch.mockResolvedValueOnce({ok: false, status: 403});
+  await mount();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).toBe("/api/oauth/token/verify/google");
+  expect(window.location.hash).toBe("");
 });
 
 test.each(["https://example.org/api/memo", "//example.org/api", "/api/../login", "/api/%2e%2e/login"])(
@@ -393,7 +411,7 @@ test.each(["https://example.org/api/memo", "//example.org/api", "/api/../login",
 );
 
 test("unsolicited callback cannot log in", async () => {
-  window.history.replaceState(null, "", "/?idp_type=google&idp_token=test");
+  window.history.replaceState(null, "", "/?idp_type=google&state=test");
   await mount();
   expect(fetch).not.toHaveBeenCalled();
   expect(el("form")).toBeTruthy();
@@ -1241,8 +1259,9 @@ test("a direct memo URL survives social login", async () => {
   window.history.replaceState(null, "", "/memo");
   expect(startSocial("google", "http://localhost:3000")).toBe("https://jungs-auth.dev/memo#social=google");
   startSocial("google", "https://jungs-auth.dev");
-  window.history.replaceState(null, "", "/#idp_token=test&idp_type=google");
-  fetch.mockResolvedValueOnce(response(true))
+  window.history.replaceState(null, "", "/#state=test&idp_type=google");
+  fetch.mockResolvedValueOnce(response({idp_type: "google", idp_user_id: "123"}))
+    .mockResolvedValueOnce(response(true))
     .mockResolvedValueOnce(response({access_token: "example", member_id: 22}))
     .mockResolvedValueOnce(response([]));
   await mount();
