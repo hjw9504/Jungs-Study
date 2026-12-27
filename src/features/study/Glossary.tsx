@@ -3,7 +3,7 @@ import { ArrowRightIcon, BookOpenIcon, XMarkIcon } from "@heroicons/react/24/out
 import {viewPath, partPath} from "../../app/routes";
 import type {ChangeView, Navigate} from "./types";
 import type {useStudyPages} from "./studyPages";
-import {useVisibleParts} from "./studyPages";
+import {useVisiblePages} from "./studyPages";
 import {PageStatus, ServerBody} from "./ServerPage";
 import {CopyLink, PageLink} from "./PageLink";
 import { terms } from "./data/glossary";
@@ -14,21 +14,19 @@ function normalize(text: string) {
   return text.normalize("NFKC").toLowerCase().replace(/[\s./_-]/g, "");
 }
 
-const byId = new Map(lessons.map(lesson => [lesson.id, lesson]));
-function lessonFor(id: string) {
-  const lesson = byId.get(id);
-  if (!lesson) throw Error("Missing glossary lesson " + id);
-  return lesson;
+function termEntries() {
+  const byId = new Map(lessons.map(lesson => [lesson.id, lesson]));
+  return terms.flatMap(term => {
+    const lesson = byId.get(term.lessonId);
+    return lesson ? [{
+      ...term, lesson,
+      names: [term.name, term.english, term.short].map(normalize),
+      aliases: normalize(term.aliases), description: "",
+    }] : [];
+  }).sort((a, b) => a.name.localeCompare(b.name, "ko"));
 }
-const entries = terms.map(term => ({
-  ...term,
-  lesson: lessonFor(term.lessonId),
-  names: [term.name, term.english, term.short].map(normalize),
-  aliases: normalize(term.aliases),
-  description: normalize(term.definition + " " + term.example),
-})).sort((a, b) => a.name.localeCompare(b.name, "ko"));
 
-function rank(term: typeof entries[number], search: string) {
+function rank(term: ReturnType<typeof termEntries>[number], search: string) {
   if (!search || term.names.includes(search)) return 0;
   if (term.names.some(name => name.startsWith(search))) return 1;
   if (term.names.some(name => name.includes(search)) || term.aliases.includes(search)) return 2;
@@ -36,7 +34,7 @@ function rank(term: typeof entries[number], search: string) {
 }
 
 type Pages = ReturnType<typeof useStudyPages>;
-type Entry = typeof entries[number] & {server?: Pages["detail"]};
+type Entry = ReturnType<typeof termEntries>[number] & {server?: Pages["detail"]};
 
 function serverTerm(local: Entry, row?: Pages["detail"]): Entry {
   if (!row) return local;
@@ -54,7 +52,7 @@ function serverTerm(local: Entry, row?: Pages["detail"]): Entry {
 
 export function searchTerms(query: string, remote: Map<number, ReturnType<typeof useStudyPages>["detail"]>) {
   const search = normalize(query);
-  return entries.map(local => {
+  return termEntries().map(local => {
     const entry = serverTerm(local, remote?.get(local.pageId));
     return {entry, rank: rank(entry, search)};
   })
@@ -67,12 +65,12 @@ export default function Glossary({edit, id, list, query, filter, page, change, n
   query: string; filter: string; page: number; change: ChangeView; navigate: Navigate;
   drawer: boolean; toggle: (open: boolean) => void; pages: Pages;
 }) {
-  const local = entries.find(entry => entry.pageId === id);
+  const local = termEntries().find(entry => entry.pageId === id);
   const detail = local && serverTerm(local, pages.detail);
   const matches = searchTerms(query, pages.knownTerms());
   const results = matches.filter(({entry}) => filter === "all" || entry.lesson.part === filter);
   const pagination = paginate(results, page);
-  useVisibleParts(pages.loadVisible, detail ? [] : pagination.items.map(({entry}) => entry.lesson.part));
+  useVisiblePages(pages.loadVisible, detail ? [] : pagination.items.map(({entry}) => entry.pageId));
   const categories = [{id: "all", name: "전체 용어", icon: BookOpenIcon, color: undefined as number | undefined}, ...parts];
   const selected = categories.find(item => item.id === filter) ?? categories[0];
   function renderBody(entry: Entry) {
@@ -82,10 +80,7 @@ export default function Glossary({edit, id, list, query, filter, page, change, n
       {detail ? <ServerBody content={row.content} /> :
         <p>{row.summary || (typeof row.content.definition === "string" ? row.content.definition : "상세 보기")}</p>}
     </>;
-    return <>
-      <p>{entry.definition}</p>
-      <p className="term-example"><strong>예시</strong> {entry.example}</p>
-    </>;
+    return null;
   }
   return (
     <>
@@ -107,7 +102,7 @@ export default function Glossary({edit, id, list, query, filter, page, change, n
         })}
       </aside>
       <main className="glossary">
-        <PageStatus pages={pages} fallback={!!detail} />
+        <PageStatus pages={pages} />
         {detail ? (
           <div className="line term-tools">
             <button className="link" onClick={list}>← 목록으로</button>

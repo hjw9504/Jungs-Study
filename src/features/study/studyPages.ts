@@ -1,8 +1,9 @@
 import {useCallback, useEffect, useMemo, useReducer} from "react";
 import type {Auth} from "../auth/auth";
-import type {StudyView, StudyItem} from "./types";
-import {serverIdentity} from "../../app/routes";
-import {lessons, sheet} from "./library";
+import {apiFetch} from "../auth/apiFetch";
+import type {Lab, StudyView, StudyItem} from "./types";
+import {registerStudyRoutes, serverIdentity} from "../../app/routes";
+import {lessons, setLessons, sheet} from "./library";
 import {terms} from "./data/glossary";
 
 // Stable API identifiers, independent of the order of the sidebar.
@@ -11,14 +12,15 @@ export const categoryIds = new Map([
   ["sec-net", 5], ["sec-db", 6], ["sec-spring", 7], ["sec-test", 8],
   ["sec-auth", 9], ["sec-cache", 10], ["sec-msg", 11], ["sec-k8s", 12],
   ["sec-obs", 13], ["sec-ops", 14], ["sec-msa", 15], ["sec-arch", 16],
-  ["sec-ai", 17], ["sec-practice", 18], ["matrix", 19],
+  ["sec-ai", 17], ["sec-practice", 18], ["matrix", 19], ["sec-frontend", 20],
 ]);
 const partIds = new Map([...categoryIds].map(([part, number]) => [number, part]));
-const bundled = [...lessons, sheet];
-const byPage = new Map(bundled.map(item => [item.pageId, item]));
-const byId = new Map(bundled.map(item => [item.id, item]));
-const glossaryIds = new Map(terms.map(term => [term.pageId, byId.get(term.lessonId)?.part]));
-const sources = new Map([...bundled, ...terms].map(item => [item.pageId, item.sourcePageId]));
+const byPage = new Map<number, typeof sheet>();
+const byId = new Map<string, typeof sheet>();
+const glossaryIds = new Map<number, string>();
+const sources = new Map<number, number>();
+const publicCategories = new Map<string, ServerItem[]>();
+let publicUntil = 0;
 const base = "/api/study-page";
 const invalid = "학습 페이지 응답을 확인할 수 없습니다.";
 const ttl = 5 * 60 * 1000;
@@ -26,11 +28,12 @@ const ttl = 5 * 60 * 1000;
 type PageFetch = (url: string, options: RequestInit) => Promise<Pick<Response, "ok" | "json"> & {status?: number}>;
 
 async function request(authFetch: PageFetch | undefined, suffix: string, input?: object, method = "POST") {
-  if (!authFetch) throw Error("로그인 상태를 확인해 주세요.");
+  if (input && !authFetch) throw Error("로그인 상태를 확인해 주세요.");
   const options = input
     ? {method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(input)}
     : {method: "GET"};
-  const response = await authFetch(base + suffix, {...options, cache: "no-store"}).catch(() => {
+  const send: PageFetch = authFetch ?? ((path, init) => apiFetch(path, {...init, credentials: "omit"}));
+  const response = await send(base + suffix, {...options, cache: "no-store"}).catch(() => {
     throw Error("학습 서버에 연결할 수 없습니다.");
   });
   const json = await response.json().catch((): null => null);
@@ -40,6 +43,7 @@ async function request(authFetch: PageFetch | undefined, suffix: string, input?:
     throw Error(method === "PUT" ? "수정할 학습 페이지를 찾을 수 없습니다." : "학습 페이지 API를 찾을 수 없습니다.");
   }
   if (response.status === 401 || response.status === 403 || code === 150) throw Error("학습 페이지 접근 권한을 확인해 주세요.");
+  if (response.ok && json == null) throw Error(invalid);
   if (!response.ok || code !== 0) throw Error("학습 페이지 요청에 실패했습니다.");
   const result = json.result_data ?? json.resultData;
   if (result == null) throw Error(invalid);
@@ -92,15 +96,87 @@ function normalize(row: PageResponse, admin: boolean) {
   };
 }
 
+// Build bookmarks, deep links and search from published pages only, before routing.
+export function indexCatalog(rows: PageResponse[]) {
+  const topics = new Map<string, typeof sheet>();
+  const glossary: typeof terms = [];
+  const seen = new Set<number>();
+  for (const row of rows) {
+    if (!(row?.isPublished ?? row?.is_published)) continue;
+    const c = row.content;
+    if (!c || !["INTERVIEW", "MATRIX", "GLOSSARY"].includes(c.pageType ?? "")) continue;
+    const item = normalize(row, false);
+    if (!item || seen.has(item.pageId)) throw Error(invalid);
+    seen.add(item.pageId);
+    const {pageId, part, title, tags} = item;
+    const sourcePageId = c.sourcePageId ?? pageId;
+    if (!Number.isSafeInteger(sourcePageId) || sourcePageId <= 0) throw Error(invalid);
+    if (c.pageType === "GLOSSARY") {
+      if (typeof c.lessonId !== "string") throw Error(invalid);
+      glossary.push({pageId, sourcePageId, lessonId: c.lessonId, name: title,
+        english: String(c.english ?? ""), short: String(c.short ?? ""), aliases: String(c.aliases ?? "")});
+    } else {
+      if (typeof c.id !== "string" || topics.has(c.id)) throw Error(invalid);
+      const examples = Array.isArray(c.examples) ? c.examples.filter(isLab) : [];
+      topics.set(c.id, {id: c.id, pageId, sourcePageId, part, title, tags, text: "",
+        hasLabs: examples.length > 0, searchText: examples.map(lab => lab.code).join(" ")});
+    }
+  }
+  setLessons(topics);
+  for (const item of [...lessons, sheet]) {
+    byId.set(item.id, item);
+    byPage.set(item.pageId, item);
+    sources.set(item.pageId, item.sourcePageId);
+  }
+  terms.splice(0, terms.length);
+  for (const term of glossary) {
+    const lesson = byId.get(term.lessonId);
+    if (!lesson) continue;
+    glossaryIds.set(term.pageId, lesson.part);
+    sources.set(term.pageId, term.sourcePageId);
+    terms.push(term);
+  }
+  registerStudyRoutes();
+}
+
+let pendingCatalog: Promise<void> | undefined;
+export function loadCatalog() {
+  if (!pendingCatalog) pendingCatalog = fetchCatalog().finally(() => { pendingCatalog = undefined; });
+  return pendingCatalog;
+}
+
+async function fetchCatalog() {
+  const rows: PageResponse[] = await request(undefined, "");
+  if (!Array.isArray(rows)) throw Error(invalid);
+  indexCatalog(rows);
+  const categories = new Map<string, ServerItem[]>();
+  for (const row of rows) {
+    const category = row?.category_id ?? row?.categoryId;
+    if (!category || !partIds.has(category)) continue;
+    const item = normalize(row, false);
+    if (!item) continue;
+    const key = "?categoryId=" + category;
+    const group = categories.get(key) ?? [];
+    group.push(item);
+    categories.set(key, group);
+  }
+  publicCategories.clear();
+  categories.forEach((items, key) => publicCategories.set(key, items));
+  publicUntil = Date.now() + ttl;
+}
+
 function trimCache<T>(entries: Map<string, T>) {
   if (entries.size <= 48) return;
   const oldest = entries.keys().next();
   if (!oldest.done) entries.delete(oldest.value);
 }
 
-// One cache per authenticated dashboard and role. No private response goes to localStorage.
-export function createStudyPages(authFetch: PageFetch | undefined, admin: boolean) {
+// One cache per dashboard and role. No private response goes to localStorage.
+export function createStudyPages(authFetch: PageFetch | undefined, admin: boolean, ready = !!sheet) {
   const cache = new Map<string, {value: ServerItem | ServerItem[] | null; until: number}>();
+  if (ready && !admin && Date.now() < publicUntil) {
+    publicCategories.forEach((rows, key) => cache.set(key, {value: rows, until: publicUntil}));
+  }
   const pending = new Map<string, Promise<void>>();
   const errors = new Map<string, string>();
   function put(key: string, value: ServerItem | ServerItem[] | null) {
@@ -190,7 +266,7 @@ export function createStudyPages(authFetch: PageFetch | undefined, admin: boolea
     put(detailKey, row);
     return row;
   }
-  // Expose only fresh entries to the local index; never issue a global list request.
+  // Keep private responses scoped to the current dashboard.
   function knownPages(glossary?: false): Map<string, ServerItem>;
   function knownPages(glossary: true): Map<number, ServerItem>;
   function knownPages(glossary = false) {
@@ -209,7 +285,8 @@ export function createStudyPages(authFetch: PageFetch | undefined, admin: boolea
 
 export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, filter, id}: Pick<StudyView, "tab" | "filter" | "id">) {
   const {authFetch, isAdmin} = auth;
-  const store = useMemo(() => createStudyPages(authFetch, isAdmin), [authFetch, isAdmin]);
+  const ready = !!sheet;
+  const store = useMemo(() => createStudyPages(authFetch, isAdmin, ready), [authFetch, isAdmin, ready]);
   const [, redraw] = useReducer(x => x + 1, 0);
   const saved = tab === "interview" ? serverIdentity(id) : null;
   const item = tab === "interview" && typeof id === "string" ? byId.get(id) : null;
@@ -219,10 +296,10 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
   const categoryKey = category && "?categoryId=" + category;
   const rows = categoryKey ? store.get(categoryKey) : undefined;
   const cached = Array.isArray(rows) ? rows.find(row => row.pageId === pageId) : undefined;
-  const key = !authFetch ? null : pageId ? "/" + pageId :
+  const key = pageId ? "/" + pageId :
     (tab === "interview" || tab === "glossary") && id == null && category ? categoryKey : null;
   const value = key ? cached ?? store.get(key) : undefined;
-  const needed = !!key && value === undefined;
+  const needed = ready && !!key && value === undefined;
   useEffect(() => {
     if (!needed || !key) return;
     let active = true;
@@ -230,19 +307,24 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
     task.then(() => { if (active) redraw(); });
     return () => { active = false; };
   }, [store, key, needed, categoryKey, pageId]);
-  const loadVisible = useCallback(async (categories: string[]) => {
-    const keys = categories.map(category => "?categoryId=" + category)
-      .filter(key => store.get(key) === undefined);
-    if (!keys.length) return;
-    await Promise.all(keys.map(store.load));
+  const loadVisible = useCallback(async (ids: number[]) => {
+    const keys = new Set<string>();
+    for (const id of ids) {
+      const part = byPage.get(id)?.part ?? glossaryIds.get(id);
+      if (!part) continue;
+      const key = "?categoryId=" + categoryIds.get(part);
+      if (store.get(key) === undefined) keys.add(key);
+    }
+    if (!keys.size) return;
+    await Promise.all([...keys].map(store.load));
     redraw();
   }, [store]);
   const detail = pageId && value && !Array.isArray(value) ? value : null;
   const mismatch = detail && ((category && detail.part !== part) || (tab === "interview" && detail.id !== id));
   const error = mismatch ? "페이지의 공부 파트가 일치하지 않습니다." :
-    needed ? store.errors.get(key) : saved && value === null ? "학습 글을 찾을 수 없습니다." : null;
+    needed ? store.errors.get(key) : pageId && value === null ? "학습 글을 찾을 수 없습니다." : null;
   return {
-    loadVisible: authFetch && !key ? loadVisible : null,
+    loadVisible: !key ? loadVisible : null,
     knownPages: store.knownPages,
     knownTerms: () => store.knownPages(true),
     detail: mismatch ? null : detail,
@@ -253,44 +335,66 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
   };
 }
 
-// Mixed lists use the existing category endpoint only for the visible page.
-export function useVisibleParts(loadVisible: ((categories: string[]) => Promise<void>) | null, parts: string[]) {
-  const categories = [...new Set(parts.map(part => categoryIds.get(part)).filter(Boolean))].sort().join(",");
+// Load only the categories represented on the visible page.
+export function useVisiblePages(loadVisible: ((ids: number[]) => Promise<void>) | null, pages: (number | undefined)[]) {
+  const ids = [...new Set(pages.filter(Boolean))].sort().join(",");
   useEffect(() => {
-    if (!loadVisible || !categories) return;
-    const timer = setTimeout(() => loadVisible(categories.split(",")), 200);
+    if (!loadVisible || !ids) return;
+    const timer = setTimeout(() => loadVisible(ids.split(",").map(Number)), 200);
     return () => clearTimeout(timer);
-  }, [loadVisible, categories]);
+  }, [loadVisible, ids]);
 }
 
-// Rich HTML and reference links must come from the trusted bundle. Updated
-// plain sections and prompts from the API are rendered as text by LessonBody.
+export async function loadGuide(authFetch: PageFetch | undefined) {
+  const row = await request(authFetch, "/297");
+  const html = row?.content?.html;
+  if (!(row?.isPublished ?? row?.is_published) || row.content.pageType !== "GUIDE" ||
+      typeof html !== "string") throw Error(invalid);
+  // This historical document runs its own scripts. Only run the reviewed V5 bytes.
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(html));
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  if (hash !== "d382d89a290a44a51e99090d90aaafd25d017268591e26e849ae156a3794c00d") throw Error(invalid);
+  return html;
+}
+
+const strings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every(item => typeof item === "string");
+const reference = (value: unknown): value is string[] =>
+  strings(value) && value.length === 2 && /^https:\/\//i.test(value[1]);
+
+function isLab(value: unknown): value is Lab {
+  if (!value || typeof value !== "object") return false;
+  const lab = value as Partial<Lab>;
+  return [lab.name, lab.lang, lab.code, lab.check].every(x => typeof x === "string") &&
+    [lab.request, lab.browser].every(x => x == null || typeof x === "string") &&
+    Array.isArray(lab.flow) && lab.flow.every(row => strings(row) && row.length === 3) &&
+    strings(lab.labels) && lab.labels.length === lab.flow.length &&
+    Array.isArray(lab.refs) && lab.refs.every(reference);
+}
+
 export function mergeLesson(local: StudyItem, row: ServerItem): StudyItem {
-  const content = row.content;
+  const c = row.content;
   const merged = {...local, ...row};
-  const strings = (value: unknown): value is string[] => Array.isArray(value) && value.length === 3 &&
-    value.every(item => typeof item === "string");
-  if (content.sourcePageId !== local.sourcePageId || (local.id === "matrix" && content.sections) ||
-      !(strings(content.sections) || (local.html && local.html === content.html && (content.text == null || content.text === local.text)))) {
-    return {...merged, highlights: undefined};
-  }
-  // The API stores the example in the answer for compatibility with older readers.
-  // Separate it only when it still matches the published example.
-  const example = local.walkthrough;
-  const suffix = example && [example.why, "", example.question, example.answer].join("\n");
-  const extra = example && "\n\n예시로 이해하기\n" + example.scene + "\n" + suffix;
-  const answer = content.answer;
-  const appended = !!extra && typeof answer === "string" && answer.endsWith(extra);
-  const standalone = example && content.question === example.scene && content.answer === suffix;
+  if (c.sourcePageId !== local.sourcePageId) return merged;
+  const sections = strings(c.sections) && c.sections.length === 3 ? c.sections : undefined;
+  const html = !sections && typeof c.html === "string" ? c.html : undefined;
+  if (!sections && !html) return merged;
+  const examples = Array.isArray(c.examples) ? c.examples.filter(isLab) : [];
+  const question = typeof c.question === "string" ? c.question : undefined;
+  const answer = typeof c.answer === "string" ? c.answer : undefined;
+  // Older pages store the exercise after the answer, or as the entire Q&A.
+  const exercise = answer?.match(/\n\n예시로 이해하기\n([^\n]+)\n([^\n]+)\n\n([^\n]+)\n([^\n]+)$/);
+  const standalone = html && question && !exercise ? answer?.match(/^([^\n]+)\n\n([^\n]+)\n([^\n]+)$/) : null;
+  const walkthrough = exercise
+    ? {scene: exercise[1], why: exercise[2], question: exercise[3], answer: exercise[4]}
+    : standalone && question ? {scene: question, why: standalone[1], question: standalone[2], answer: standalone[3]} : undefined;
   return {
-    ...merged, outline: true,
-    walkthrough: appended || standalone ? example : undefined,
-    html: strings(content.sections) ? undefined : local.html,
-    sections: strings(content.sections) ? content.sections : undefined,
-    highlights: strings(content.highlights) ? content.highlights : local.highlights,
-    question: standalone ? local.question : typeof content.question === "string" ? content.question : local.question,
-    answer: appended ? answer.slice(0, -extra.length) :
-      standalone || typeof content.answer !== "string" ? local.answer : content.answer,
-    sample: typeof content.sample === "string" ? content.sample : local.sample,
+    ...merged, outline: true, html, sections, examples, walkthrough,
+    question: standalone ? undefined : question,
+    answer: standalone ? undefined : exercise ? answer?.slice(0, exercise.index) : answer,
+    highlights: strings(c.highlights) && c.highlights.length === 3 ? c.highlights : undefined,
+    sample: typeof c.sample === "string" ? c.sample : undefined,
+    ref: reference(c.ref) ? c.ref : undefined,
+    searchText: [local.searchText, ...examples.flatMap(lab => [lab.name, lab.code, lab.check, ...lab.flow.flat()])].join(" "),
   };
 }

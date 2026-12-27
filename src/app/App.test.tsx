@@ -1,9 +1,42 @@
 import { createRoot } from "react-dom/client";
 import { act, Simulate } from "react-dom/test-utils";
 import App from "./App";
+import {categoryIds, indexCatalog} from "../features/study/studyPages";
 import { apiFetch } from "../features/auth/apiFetch";
 import { startSocial } from "../features/auth/auth";
 import { lessons, parts, sheet } from "../features/study/library";
+// Synthetic API data exercises navigation without keeping a copy of the public catalog.
+const testTitles: Record<string, string> = {
+  "1.1": "프로세스", "15.4": "Incident", "14.3": "CQRS", "10.1": "JWT",
+  "10.5": "OAuth 2.0 PKCE", "10.6": "Passkey", "18.26": "모놀리식",
+  "11.1": "CAP", "18.27": "LLM 입문", "17.10": "카나리", "17.6": "도구 호출",
+  "17.5": "RAG 품질 진단 Recall@k", "16.13": "6년차 모의 면접 A", "16.14": "6년차 모의 면접 B",
+};
+let nextPage = 0;
+const testLessons = [...parts.filter(p => p.slug !== "frontend"), ...parts.filter(p => p.slug === "frontend")]
+  .flatMap(part => part.order.map(({id}) => {
+    const page_id = ++nextPage > 134 ? nextPage + 135 : nextPage;
+    const sourcePageId = ({1: 10103, 8: 10012, 14: 10001} as Record<number, number>)[page_id] ?? 30000 + page_id;
+    const title = testTitles[id] ?? (/^18\.(28|29|30|31|32)$/.test(id) ? "모의 면접 " + id : "연습 " + id + "번");
+    const examples = part.slug === "auth" ? [{name: "예제", flow: [], labels: [], lang: "JS", check: "확인",
+      code: id === "10.6" ? "verifyAuthenticationResponse" : "test", refs: []}] : [];
+    return {page_id, category_id: categoryIds.get(part.id), isPublished: true, title,
+      content: {id, sourcePageId, pageType: "INTERVIEW", examples}};
+  }));
+const testTerms = parts.map((part, i) => {
+  const [page_id, title, english, short, lessonId, aliases] = ({
+    jvm: [136, "자바 가상 머신", "Java Virtual Machine", "JVM", "4.1", ""],
+    auth: [191, "토큰", "JSON Web Token", "JWT", "10.1", "제이더블유티"],
+    ai: [255, "모델", "Model Context Protocol", "MCP", "17.6", ""],
+    frontend: [285, "문서 객체 모델", "Document Object Model", "DOM", "19.5", ""],
+  } as Record<string, [number, string, string, string, string, string]>)[part.slug]
+    ?? [400 + i, "용어 " + i, "Term " + i, "", part.order[0].id, ""];
+  return {page_id, category_id: categoryIds.get(part.id), title, isPublished: true,
+    content: {sourcePageId: page_id === 285 ? 20126 : page_id + 19865, pageType: "GLOSSARY", english, short, lessonId, aliases}};
+});
+indexCatalog([...testLessons, ...testTerms,
+  {page_id: 135, category_id: 19, title: "복습", isPublished: true, content: {id: "matrix", pageType: "MATRIX"}}]);
+
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
 }
@@ -53,7 +86,18 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/");
   fetch = jest.fn(async (path: string) => {
     if (path.startsWith("/api/study-page?")) return response([]);
-    if (path.startsWith("/api/study-page/")) return {ok: false, status: 404, json: async (): Promise<{error_code: number}> => ({error_code: 101})};
+    if (path.startsWith("/api/study-page/")) {
+      const page_id = Number(path.split("/").pop());
+      const lesson = lessons.find(item => item.pageId === page_id);
+      if (lesson) return response({page_id, category_id: categoryIds.get(lesson.part), isPublished: true,
+        title: lesson.title, tags: lesson.tags, content: {sourcePageId: lesson.sourcePageId,
+          sections: ["기초", "실무", "심화"], question: "질문", answer: "답변 " + lesson.id,
+          sample: "코드 " + lesson.id, examples: lesson.id === "10.6" ? ["등록", "로그인"].map(name => ({
+            name, labels: ["요청", "응답", "공개키 저장"], flow: [["브라우저","인증기","요청"],["인증기","브라우저","응답"],["서버","서버","공개키 저장"]],
+            lang: "JS", code: "verifyRegistrationResponse", check: "검사", refs: [["참고", "https://example.com"]]
+          })) : []}});
+      return {ok: false, status: 404, json: async (): Promise<{error_code: number}> => ({error_code: 101})};
+    }
     return response("success");
   });
   global.fetch = fetch;
@@ -74,17 +118,17 @@ afterEach(() => {
 });
 test("ordered curriculum, study completion and bookmark", async () => {
   await signedIn();
-  expect(lessons).toHaveLength(134);
-  expect(new Set(lessons.map(x => x.id)).size).toBe(134);
-  expect(parts).toHaveLength(18);
+  expect(lessons).toHaveLength(149);
+  expect(new Set(lessons.map(x => x.id)).size).toBe(149);
+  expect(parts).toHaveLength(19);
   expect(new Set(lessons.map((x) => x.part))).toEqual(
     new Set(parts.map((x) => x.id))
   );
-  expect(sheet.html?.match(/class="cheat-card"/g)).toHaveLength(11);
+  expect(sheet.pageId).toBe(135);
   click("nav a[href*=interview]");
-  expect(el(".hero").textContent).toContain("총 134개 주제");
+  expect(el(".hero").textContent).toContain("총 149개 주제");
   click(".bookmark");
-  click(".story");
+  await clickAsync(".story");
   expect(el(".stage-basic")).toBeTruthy();
   click(".actions button[aria-pressed]");
   await traverse(() => el("article .line button").click());
@@ -249,10 +293,11 @@ test("login offers social providers and registration", async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test("verified sessions can read the guide", async () => {
+test("a missing guide never opens a frame", async () => {
   window.history.replaceState(null, "", "/?guide=1");
   await signedIn();
-  expect(el<HTMLIFrameElement>("iframe").srcdoc).toContain("기술 검토판 V5");
+  expect(query("iframe")).toBeNull();
+  expect(el("[role=alert]").textContent).toContain("원문");
 });
 
 test("cookies alone cannot open the dashboard", async () => {
@@ -811,25 +856,14 @@ test("reader controls persist size and theme, and focus is temporary", async () 
   expect(localStorage.getItem("jungs.study.theme")).toBe("sepia");
 });
 
-test("the curriculum preserves every original lesson and has complete security labs", () => {
-  const old: typeof import("../features/study/data/interview.json") = require("../features/study/data/interview.json");
-  const {additions, securityAdditions, stages}: typeof import("../features/study/data/curriculum") = require("../features/study/data/curriculum");
-  const {cases}: typeof import("../features/study/data/cases") = require("../features/study/data/cases");
-  const {foundations}: typeof import("../features/study/data/foundations") = require("../features/study/data/foundations");
-  const expected = old.filter(x => x.id !== "matrix").map(x => x.id)
-    .concat([...additions, ...securityAdditions].map(row => row[0]), cases.map(item => item.id), foundations.map(item => item.id));
-  expect(lessons.map(x => x.id).sort()).toEqual(expected.sort());
-  expect(lessons[0].stage).toBe(stages[0]);
-  expect(lessons.at(-1)?.stage).toBe(stages.at(-1));
-  for (const lesson of lessons.filter(x => x.part === "sec-auth")) {
-    expect(lesson.examples?.length).toBeGreaterThan(0);
-    for (const lab of lesson.examples ?? []) {
-      expect(lab.flow.length).toBeGreaterThan(2);
-      expect(lab.labels).toHaveLength(lab.flow.length);
-      expect(lab.code).toBeTruthy();
-      expect(lab.refs.length).toBeGreaterThan(0);
-    }
+test("the search index preserves lesson identities without shipping article bodies", () => {
+  expect(lessons.map(x => x.id).sort()).toEqual(testLessons.map(x => x.content.id).sort());
+  for (const lesson of lessons) {
+    expect(lesson.text).toBe("");
+    expect(lesson.html ?? lesson.sections ?? lesson.answer ?? lesson.sample).toBeUndefined();
+    if (lesson.part === "sec-auth") expect(lesson.hasLabs).toBe(true);
   }
+  expect(lessons.filter(x => x.part === "sec-frontend")).toHaveLength(15);
 });
 
 test("course filter, sequence search and lesson navigation", async () => {
@@ -892,7 +926,8 @@ test("glossary entries cover every category and link to a lesson", () => {
   expect(new Set(terms.map(term => term.english)).size).toBe(terms.length);
   const categories = new Set();
   for (const term of terms) {
-    expect(term.definition && term.example && term.name).toBeTruthy();
+    expect(term.name).toBeTruthy();
+    expect(term).not.toHaveProperty("definition");
     categories.add(lessons.find(item => item.id === term.lessonId)?.part);
   }
   expect(categories).toEqual(new Set(parts.map(part => part.id)));
@@ -939,14 +974,14 @@ test("pagination replaces results and restores the page after reading, searching
   expect(currentPage()).toBe("2");
   expect(el(".grid .story strong").textContent).toBe(lessons[8].title);
   click('[aria-label="마지막 페이지"]');
-  expect(currentPage()).toBe("17");
-  expect(stories()).toHaveLength(7);
+  expect(currentPage()).toBe("19");
+  expect(stories()).toHaveLength(6);
   expect(el<HTMLButtonElement>('[aria-label="다음 페이지"]').disabled).toBe(true);
   input("header input", lessons[0].title);
   expect(query(".pagination")).toBeNull();
   expect(el(".story strong").textContent).toBe(lessons[0].title);
   await traverse();
-  expect(currentPage()).toBe("17");
+  expect(currentPage()).toBe("19");
   await traverse();
   expect(currentPage()).toBe("2");
   input('[aria-label="학습 과정"]', "실무");
@@ -1051,12 +1086,12 @@ test("AI Native Engineer cases support review, exercises, search and linked term
   expect(el(".course-picker").textContent).toContain("0 / 11 완료");
   expect(el(".story strong").textContent).toContain("LLM 입문");
   click('[aria-label="다음 페이지"]');
-  act(() => document.querySelectorAll<HTMLElement>(".story")[1].click());
-  expect(el(".case-study").textContent).toContain("해결 950건");
+  await act(async () => document.querySelectorAll<HTMLElement>(".story")[1].click());
+  expect(el(".case-study").textContent).toContain("코드 17.9");
   expect(el<HTMLDetailsElement>(".self-check").open).toBe(false);
   click(".self-check summary");
   expect(el<HTMLDetailsElement>(".self-check").open).toBe(true);
-  expect(el(".self-check p").textContent).toContain("21.1원");
+  expect(el(".self-check p").textContent).toContain("답변 17.9");
   click(".next-lesson");
   expect(el(".reader h1").textContent).toContain("카나리");
   click("nav a[href*=glossary]");
@@ -1075,10 +1110,10 @@ test("design course builds up to two senior interview exercises", async () => {
   expect(design.findIndex(item => item.id === "16.8")).toBeLessThan(design.findIndex(item => item.id === "16.13"));
   input("header input", "6년차 모의 면접");
   await clickAsync(".story");
-  expect(el(".case-study").textContent).toContain("초당 주문 2,400건");
+  expect(el(".case-study").textContent).toContain("코드 16.13");
   await clickAsync(".next-lesson");
-  expect(el(".case-study").textContent).toContain("DB 풀 대기");
-  expect(el(".self-check p").textContent).toContain("롤백");
+  expect(el(".case-study").textContent).toContain("코드 16.14");
+  expect(el(".self-check p").textContent).toContain("답변 16.14");
 });
 
 test("only web URLs inside the resume body become shortcuts in list and detail", async () => {
@@ -1469,9 +1504,9 @@ test("practice respects the search pool and self-assessment schedules reviews", 
   await signedIn();
   click("nav a[href*=interview]");
   input('[aria-label="학습 과정"]', "입문");
-  expect(el(".course-picker").textContent).toContain("0 / 27");
+  expect(el(".course-picker").textContent).toContain("0 / 32");
   input("header input", lessons[0].title);
-  click(".course-picker button");
+  await clickAsync(".course-picker button");
   expect(el(".reader h1").textContent).toBe(lessons[0].title);
   expect(el<HTMLDetailsElement>(".self-check").open).toBe(false);
   expect(query(".stage-box")).toBeNull();
@@ -1610,12 +1645,12 @@ test.each(["/", "/interview", "/glossary"])("guests browse %s without private da
   expect(el<HTMLAnchorElement>("nav .selected").pathname).toBe(path);
   expect(document.querySelectorAll("nav [aria-label*='로그인 필요']")).toHaveLength(3);
   expect(query(".admin-menu")).toBeNull();
-  click(path === "/" ? ".home-article" : path === "/glossary" ? ".glossary article button" : ".story");
+  await clickAsync(path === "/" ? ".home-article" : path === "/glossary" ? ".glossary article button" : ".story");
   expect(el(".reader")).toBeTruthy();
   click(".bookmark");
   expect(el("dialog").textContent).toContain("로그인하기");
   expect(Object.keys(localStorage).some(key => key.startsWith("jungs.study.member."))).toBe(false);
-  expect(fetch).not.toHaveBeenCalled();
+  expectPublicReads();
 });
 
 test("locked learning tab returns after sign-in and tracks reading and review", async () => {
@@ -1665,18 +1700,20 @@ test("admin dropdown closes on selection", async () => {
   expect(el(".admin-menu summary").textContent).toContain("채용 공고");
 });
 
-test("guests can read the original interview guide", async () => {
+test("the public guide rejects unverified HTML", async () => {
+  fetch.mockResolvedValueOnce(response({isPublished: true, content: {pageType: "GUIDE", html: "<script>bad()</script>"}}));
   window.history.replaceState(null, "", "/interview?guide=1");
   await mount();
-  expect(el<HTMLIFrameElement>("iframe").srcdoc).toContain("기술 검토판 V5");
-  expect(fetch).not.toHaveBeenCalled();
+  expect(query("iframe")).toBeNull();
+  expect(el("[role=alert]").textContent).toContain("원문");
+  expectPublicReads();
 });
 
 test("browsing after logout hides personal progress and prevents writes", async () => {
   window.history.replaceState(null, "", "/interview");
   await signedIn("ADMIN");
   click(".bookmark");
-  click(".story");
+  await clickAsync(".story");
   click(".actions button[aria-pressed]");
   const stored = localStorage.getItem("jungs.study.member.22");
   click(".login");
@@ -1687,11 +1724,11 @@ test("browsing after logout hides personal progress and prevents writes", async 
   expect(el(".bookmark").getAttribute("aria-pressed")).toBe("false");
   expect(query(".done")).toBeNull();
   expect(query(".admin-menu")).toBeNull();
-  click(".story");
+  await clickAsync(".story");
   click(".actions .primary");
   expect(el("dialog").textContent).toContain("로그인하기");
   expect(localStorage.getItem("jungs.study.member.22")).toBe(stored);
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(pageCalls().at(-1)[1]).toMatchObject({method: "GET", credentials: "omit"});
 });
 
 test("every public page has a unique numeric ID and a reversible URL", async () => {
@@ -1737,10 +1774,10 @@ test("direct lesson, clipboard, next, back, reload and list", async () => {
   act(() => root.unmount());
   await mount();
   expect(el(".reader h1").textContent).toContain("프로세스");
-  click(".reading-tools button");
+  await clickAsync(".reading-tools button");
   expect(window.location.pathname).toBe("/cs");
   expect(el(".story")).toBeTruthy();
-  expect(fetch).not.toHaveBeenCalled();
+  expectPublicReads();
 });
 
 test("term title opens a shareable detail and retains search on return", async () => {
@@ -1826,7 +1863,7 @@ test("part reload, article URL and list return preserve the selected part", asyn
   expect(el<HTMLAnchorElement>(".story").pathname).toBe("/matrix/135");
   click(".brand");
   expect(window.location.pathname).toBe("/");
-  expect(fetch).not.toHaveBeenCalled();
+  expectPublicReads();
 });
 
 test("a glossary part link opens its filtered list and survives login", async () => {
@@ -1869,14 +1906,14 @@ test("legacy algorithm list and article links use the canonical part path", asyn
   await mount();
   expect(window.location.pathname).toBe("/algo");
   expect(el<HTMLAnchorElement>('.story').pathname).toBe("/algo/7");
-  click(".story");
+  await clickAsync(".story");
   expect(window.location.pathname).toBe("/algo/7");
   click(".next-lesson");
   expect(window.location.pathname).toBe("/algo/8");
   act(() => root.unmount());
   await mount();
   expect(el("aside .on").textContent).toContain("알고리즘");
-  click(".reading-tools button");
+  await clickAsync(".reading-tools button");
   expect(window.location.pathname).toBe("/algo");
 });
 
@@ -1948,7 +1985,7 @@ test.each([
   await mount();
   expect(window.location.pathname).toBe(canonical);
   expect(el("aside a.on")).toBeTruthy();
-  expect(fetch).not.toHaveBeenCalled();
+  expectPublicReads();
 });
 
 test("direct term link restores category after refresh, login and return to list", async () => {
@@ -1974,7 +2011,7 @@ test("home shows today's question, expands the subject list and opens a category
   expect(window.location.pathname).toBe("/");
   expect(el("nav .selected").textContent).toBe("홈");
   expect(el(".home-question > p").textContent).toBeTruthy();
-  expect(el(".home-question details p").textContent).toBeTruthy();
+  expect(el(".home-question a")).toBeTruthy();
   expect(document.querySelectorAll(".home-grid a")).toHaveLength(8);
   click(".home-topics button");
   expect(document.querySelectorAll(".home-grid a")).toHaveLength(parts.length);
@@ -1983,7 +2020,7 @@ test("home shows today's question, expands the subject list and opens a category
   expect(el("aside .on").textContent).toContain("AI");
   click(".brand");
   expect(el(".home-page")).toBeTruthy();
-  expect(fetch).not.toHaveBeenCalled();
+  expectPublicReads();
 });
 
 test("home searches both libraries, restores the query and handles no matches", async () => {
@@ -2047,27 +2084,35 @@ test.each(["ADMIN", "USER"])("mobile admin links respect permissions and resize 
   }
 });
 
-const pageRow = (page_id = 271, category_id = 2) => ({
+const pageRow = (page_id = 9271, category_id = 2) => ({
   page_id, category_id, title: "서버 알고리즘 " + page_id, isPublished: true,
   content: {blocks: [{text: "서버 본문 " + page_id}]}, tags: ["알고리즘"], summary: "요약",
 });
+function expectPublicReads() {
+  expect(fetch.mock.calls.length).toBeGreaterThan(0);
+  for (const [path, options] of fetch.mock.calls) {
+    expect(path).toMatch(/^\/api\/study-page[/?]/);
+    expect(options).toMatchObject({method: "GET", credentials: "omit"});
+    expect(options.headers?.Authorization).toBeUndefined();
+  }
+}
 const pageCalls = () => fetch.mock.calls.filter(([url]) => url.startsWith("/api/study-page"));
 
 test("loads a category once across pagination, search and opening cached articles", async () => {
   await signedIn();
   await clickAsync('nav a[href="/interview"]');
   expect(pageCalls()).toHaveLength(0);
-  fetch.mockResolvedValueOnce(response([pageRow(), pageRow(8), {...pageRow(272), title: "다른 글"}, {...pageRow(273), title: "연습 글"}]));
+  fetch.mockResolvedValueOnce(response([pageRow(), pageRow(8), {...pageRow(9272), title: "다른 글"}, {...pageRow(9273), title: "연습 글"}]));
   await clickAsync('aside a[href="/algo"]');
-  expect(el(".story strong").textContent).toBe("서버 알고리즘 271");
+  expect(el(".story strong").textContent).toBe("서버 알고리즘 9271");
   click('[aria-label="다음 페이지"]');
   click('[aria-label="이전 페이지"]');
   input("header input", "서버 알고리즘");
   expect(document.querySelectorAll<HTMLElement>(".story")).toHaveLength(2);
   input("header input", "");
   await clickAsync(".story");
-  expect(el(".reader").textContent).toContain("서버 본문 271");
-  expect(window.location.pathname).toBe("/algo/271");
+  expect(el(".reader").textContent).toContain("서버 본문 9271");
+  expect(window.location.pathname).toBe("/algo/9271");
   await traverse(() => el(".reading-tools button").click());
   expect(pageCalls().map(([url]) => url)).toEqual(["/api/study-page?categoryId=2"]);
   expect(pageCalls()[0][1].headers.Authorization).toBe("Bearer example");
@@ -2090,24 +2135,18 @@ test("direct lesson uses only its page ID, preserves learning key and handles un
   expect(pageCalls().every(([url]) => /^\/api\/study-page\/\d+$/.test(url))).toBe(true);
 });
 
-test("server-only link requires login, supports camelCase and retries a failed detail", async () => {
-  window.history.replaceState(null, "", "/algo/271");
+test("public server link supports camelCase and retries a failed detail", async () => {
+  window.history.replaceState(null, "", "/algo/9271");
+  fetch.mockRejectedValueOnce(new Error("offline"));
   await mount();
-  expect(window.location.pathname).toBe("/login");
-  expect(fetch).not.toHaveBeenCalled();
-  fetch.mockResolvedValueOnce(response({access_token: "example", member_id: 22}))
-    .mockRejectedValueOnce(new Error("offline"));
-  input("[name=id]", "study");
-  input("[name=password]", "test");
-  await act(async () => { Simulate.submit(el("form")); });
-  expect(window.location.pathname).toBe("/algo/271");
+  expect(window.location.pathname).toBe("/algo/9271");
   expect(el(".study-error")).toBeTruthy();
   fetch.mockResolvedValueOnce({ok: true, json: async () => ({errorCode: 0, resultData: {
-    pageId: 271, categoryId: 2, title: "정렬", content: "삽입 정렬", isPublished: true,
+    pageId: 9271, categoryId: 2, title: "정렬", content: "삽입 정렬", isPublished: true,
   }})});
   await clickAsync(".study-error button");
   expect(el(".reader .plain").textContent).toContain("삽입 정렬");
-  expect(pageCalls().map(([url]) => url)).toEqual(["/api/study-page/271", "/api/study-page/271"]);
+  expect(pageCalls().map(([url]) => url)).toEqual(["/api/study-page/9271", "/api/study-page/9271"]);
 });
 
 test("admin creates a server draft without fetching the entire catalog", async () => {
@@ -2125,12 +2164,12 @@ test("admin creates a server draft without fetching the entire catalog", async (
   expect(JSON.parse(options.body)).toMatchObject({
     category_id: 2, title: "새 서버 글", content: {blocks: [{text: "테스트 내용"}]}, is_published: false,
   });
-  expect(window.location.pathname).toBe("/algo/271");
+  expect(window.location.pathname).toBe("/algo/9271");
   expect(el(".reader").textContent).toContain("비공개");
   expect(localStorage.getItem("jungs.study.member.22")).not.toContain("서버 본문");
 });
 
-test("glossary detail fetches only the selected term and guests use the bundled content", async () => {
+test("glossary detail fetches only the selected term", async () => {
   window.history.replaceState(null, "", "/glossary/jvm/136");
   fetch.mockResolvedValueOnce(response(true))
     .mockResolvedValueOnce(response({...pageRow(136, 4), content: {definition: "서버 용어 정의"}}));
@@ -2145,12 +2184,12 @@ test("late category results stay in their own part and are reused on return", as
   let finish: (value: unknown) => void;
   fetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   await clickAsync('aside a[href="/algo"]');
-  fetch.mockResolvedValueOnce(response([pageRow(281, 3)]));
+  fetch.mockResolvedValueOnce(response([pageRow(9281, 3)]));
   await clickAsync('aside a[href="/cs"]');
   await act(async () => { finish(response([pageRow()])); });
-  expect(el(".story strong").textContent).toBe("서버 알고리즘 281");
+  expect(el(".story strong").textContent).toBe("서버 알고리즘 9281");
   await clickAsync('aside a[href="/algo"]');
-  expect(el(".story strong").textContent).toBe("서버 알고리즘 271");
+  expect(el(".story strong").textContent).toBe("서버 알고리즘 9271");
   expect(pageCalls()).toHaveLength(2);
 });
 
@@ -2245,7 +2284,7 @@ test("admin updates a block page with PUT and the list reuses the result", async
   await clickAsync("dialog .primary");
   expect(pageCalls()).toHaveLength(2);
   const [url, options] = pageCalls()[1];
-  expect([url, options.method, options.headers.Authorization]).toEqual(["/api/study-page/271", "PUT", "Bearer example"]);
+  expect([url, options.method, options.headers.Authorization]).toEqual(["/api/study-page/9271", "PUT", "Bearer example"]);
   expect(JSON.parse(options.body)).toEqual(fields);
   expect(query("dialog")).toBeNull();
   expect(el(".reader .plain").textContent).toBe("변경한 본문");
@@ -2278,7 +2317,7 @@ test("admin glossary updates preserve metadata and retain edits on failure", asy
 });
 
 test("regular members cannot edit server lessons", async () => {
-  window.history.replaceState(null, "", "/algo/271");
+  window.history.replaceState(null, "", "/algo/9271");
   fetch.mockResolvedValueOnce(response(true)).mockResolvedValueOnce(response(pageRow()));
   await signedIn("USER");
   expect(el(".reader .actions").textContent).not.toContain("수정");
@@ -2428,4 +2467,32 @@ test("quota rechecks other tabs before running and refunds a worker startup fail
   localStorage.setItem(key, "9");
   act(() => window.dispatchEvent(new StorageEvent("storage", {key})));
   expect(el(".code-quota").textContent).toContain("1 / 10");
+});
+
+test("a malformed list can be retried without issuing a request per visible item", async () => {
+  jest.useFakeTimers();
+  window.history.replaceState(null, "", "/frontend");
+  fetch.mockResolvedValueOnce({ok: true, json: async () => { throw Error("not JSON"); }});
+  await mount();
+  expect(el(".study-error")).toBeTruthy();
+  await act(async () => { jest.advanceTimersByTime(250); });
+  expect(pageCalls()[0][0]).toBe("/api/study-page?categoryId=20");
+  expect(pageCalls()).toHaveLength(1);
+  await clickAsync(".study-error button");
+  await clickAsync(".story");
+  expect(window.location.pathname).toBe("/frontend/270");
+  expect(el(".case-study").textContent).toContain("코드 19.1");
+  expect(pageCalls()).toHaveLength(3);
+  expectPublicReads();
+});
+
+test("guest glossary links the new DOM term to its frontend lesson", async () => {
+  window.history.replaceState(null, "", "/glossary/frontend/285");
+  fetch.mockResolvedValueOnce(response({...pageRow(285, 20), title: "문서 객체 모델",
+    content: {sourcePageId: 20126, definition: "API에서 받은 정의", example: "예시"}}));
+  await mount();
+  expect(el(".glossary article").textContent).toContain("API에서 받은 정의");
+  await clickAsync(".glossary article button");
+  expect(window.location.pathname).toBe("/frontend/274");
+  expectPublicReads();
 });

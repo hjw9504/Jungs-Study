@@ -1,5 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import type {StudyItem} from "./types";
+import DOMPurify from "dompurify";
 import Sequence from "./Sequence";
 import {stages} from "./data/curriculum";
 
@@ -45,11 +46,20 @@ export function CoursePicker({course, select, done, pool, random, read}: {
 const levels = ["basic", "mid", "adv"];
 const labels = ["기초", "실무", "심화"];
 
-// Only the bundled guide contains HTML. Keep inline markup, code and diagrams intact.
+// Legacy articles contain HTML. Only allow their formatting and links.
 function prepareLesson(lesson: StudyItem) {
   const template = document.createElement("template");
-  template.innerHTML = lesson.html || "";
+  template.innerHTML = DOMPurify.sanitize(lesson.html || "", {
+    ALLOWED_TAGS: ["div", "ul", "li", "strong", "br", "em", "span", "code", "p", "pre", "small", "a"],
+    ALLOWED_ATTR: ["class", "href"],
+    ALLOW_DATA_ATTR: false,
+  });
   const body = template.content;
+  for (const link of body.querySelectorAll("a")) {
+    if (!/^https:\/\//i.test(link.getAttribute("href") || "")) link.removeAttribute("href");
+    link.target = "_blank";
+    link.rel = "noreferrer";
+  }
   for (const paragraph of body.querySelectorAll(".stage-box > p:not(.note)")) {
     if (paragraph.childElementCount) continue;
     paragraph.replaceWith(points(paragraph.textContent ?? ""));

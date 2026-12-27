@@ -73,12 +73,13 @@ register(tabById("code"), ...[
   "retry", "lru", "fibonacci", "latency", "capacity", "cursor",
 ].map(slug => "/code/" + slug));
 
-const lessonParts = new Map(lessons.map(item => [item.id, item.part]));
-for (const item of [...lessons, sheet]) registerPage("interview", item.part, item.id, item);
-for (const term of terms) {
-  const part = lessonParts.get(term.lessonId);
-  if (!part) throw Error("Unknown lesson " + term.lessonId);
-  registerPage("glossary", part, term.pageId, term);
+export function registerStudyRoutes() {
+  const lessonParts = new Map(lessons.map(item => [item.id, item.part]));
+  for (const item of [...lessons, sheet]) registerPage("interview", item.part, item.id, item);
+  for (const term of terms) {
+    const part = lessonParts.get(term.lessonId);
+    if (part) registerPage("glossary", part, term.pageId, term);
+  }
 }
 
 export function serverIdentity(id: unknown) {
@@ -115,7 +116,7 @@ export function routeAt(pathname: string): Route | undefined {
   }
   if (category?.id === "interview" && category.filter && raw && Number.isSafeInteger(Number(raw)) &&
       !paths.has("/interview/" + raw) && !paths.has("/glossary/" + raw)) {
-    return {...category, public: false, path, pageId: Number(raw), itemId: "server:" + category.filter + ":" + raw};
+    return {...category, public: true, path, pageId: Number(raw), itemId: "server:" + category.filter + ":" + raw};
   }
   if (["part", "interview", "glossary", "code"].includes(root) || paths.get("/" + root)?.filter)
     return {path, public: true, missing: true};

@@ -39,12 +39,11 @@ import {
   matrix,
   lessons,
   sheet,
-  previews,
 } from "./library";
 import {CoursePicker, LessonBody} from "./Learning";
 import {
   useStudyPages,
-  useVisibleParts,
+  useVisiblePages,
   mergeLesson,
   categoryIds,
 } from "./studyPages";
@@ -52,12 +51,10 @@ import {PageStatus, ServerBody} from "./ServerPage";
 import {Editor} from "./Editor";
 import ServerEditor from "./ServerEditor";
 import {Dialog} from "../../components/Dialog";
-import Reader, {readingSize} from "./Reader";
-import ThemeToggle, {
-  initializeGuide,
-  useTheme,
-} from "../../components/ThemeToggle";
-import guide from "./data/guide.json";
+import Reader from "./Reader";
+import ThemeToggle, {useTheme} from "../../components/ThemeToggle";
+import {Guide} from "./Guide";
+import CatalogLoader from "./CatalogLoader";
 import type {Auth} from "../auth/auth";
 import type {StudyData, StudyItem, Rating, Navigate} from "./types";
 import type {ServerItem} from "./studyPages";
@@ -83,7 +80,7 @@ function inCourse(item: StudyItem, course: string, rating?: Rating) {
     case "all":
       return true;
     case "labs":
-      return item.examples?.length;
+      return item.hasLabs;
     case "mock":
       return item.title.includes("모의 면접") && item.stage;
     case "weak":
@@ -102,14 +99,7 @@ export default function Study(props: StudyProps) {
     (routeId === "home" || routeId === "interview") &&
     new URLSearchParams(window.location.search).has("guide")
   ) {
-    return (
-      <iframe
-        title="기술면접 백과 원문"
-        className="guide"
-        srcDoc={guide}
-        onLoad={(event) => initializeGuide(event, readingSize())}
-      />
-    );
+    return <Guide auth={props.auth} />;
   }
   return <Dashboard {...props} />;
 }
@@ -181,7 +171,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
     (x) => x.kind === (interview ? "blog" : tab)
   );
   const replacements = pages.knownPages();
-  const catalog = [...lessons, sheet].map((item) => {
+  const catalog = (sheet ? [...lessons, sheet] : lessons).map((item) => {
     const replacement = replacements.get(item.id);
     if (!replacement) return item;
     replacements.delete(item.id);
@@ -219,12 +209,12 @@ function Dashboard({auth, openLogin}: StudyProps) {
     {
       id: "due",
       name: "오늘의 복습",
-      items: lessons.filter((x) => inCourse(x, "due", ratings[x.id])),
+      items: catalog.filter((x) => x.stage && inCourse(x, "due", ratings[x.id])),
     },
     {
       id: "weak",
       name: "취약 질문",
-      items: lessons.filter((x) => inCourse(x, "weak", ratings[x.id])),
+      items: catalog.filter((x) => x.stage && inCourse(x, "weak", ratings[x.id])),
     },
   ] : [];
   const group = groups.find((x) => x.id === filter) ?? groups[0];
@@ -286,7 +276,6 @@ function Dashboard({auth, openLogin}: StudyProps) {
         x.summary,
         partOf(x).name,
         ...(x.tags || []),
-        ...(previews[x.id] || []),
       ]
         .join(" ")
         .toLowerCase()
@@ -298,10 +287,10 @@ function Dashboard({auth, openLogin}: StudyProps) {
     results.sort((a, b) => (a.review?.index ?? -1) - (b.review?.index ?? -1));
   }
   const pagination = paginate(results, page);
-  useVisibleParts(
+  useVisiblePages(
     pages.loadVisible,
-    interview && id == null
-      ? pagination.items.filter((item) => item.pageId).map((item) => item.part)
+    (interview || learning) && id == null
+      ? pagination.items.map(item => item.pageId)
       : []
   );
   function levelLabel(item: StudyItem) {
@@ -510,7 +499,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
   }
   function card(x: StudyItem) {
     const p = partOf(x);
-    const [heading, summary] = (!x.server && !interview && previews[x.id]) || [
+    const [heading, summary] = [
       x.title,
       x.text.replace(/^1단계.*?\) /, ""),
     ];
@@ -551,7 +540,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
                     new Date(x.date).toLocaleDateString("ko-KR")
                   )
                 ) : (
-                  <>
+                  x.text && <>
                     <ClockIcon />
                     {Math.ceil(x.text.length / 400)}분 읽기
                   </>
@@ -575,6 +564,10 @@ function Dashboard({auth, openLogin}: StudyProps) {
     : [];
   const lessonPart = current && currentPart(current.part);
   const serverItem = pages.detail;
+  const [, refreshCatalog] = React.useReducer(n => n + 1, 0);
+  if (!sheet && (landing || interview || learning || tab === "glossary")) {
+    return <CatalogLoader onReady={refreshCatalog} />;
+  }
   return (
     <>
       <header>
@@ -730,10 +723,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
                   )
                 ))}
               {interview && (
-                <PageStatus
-                  pages={pages}
-                  fallback={!!current && !current.server}
-                />
+                <PageStatus pages={pages} />
               )}
               {(interview || memoId) && id != null && !current ? (
                 <button className="link" onClick={list}>
@@ -819,7 +809,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
                         {lessonPart?.before}
                       </p>
                     )}
-                  {current.server && !current.outline ? (
+                  {!current.kind && !current.server ? null : current.server && !current.outline ? (
                     <ServerBody content={current.content} />
                   ) : current.kind ? (
                     <p className="plain">{current.text}</p>

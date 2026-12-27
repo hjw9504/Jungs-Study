@@ -57,6 +57,7 @@ export interface StudyItem {
   answer?: string;
   sample?: string;
   ref?: string[];
+  hasLabs?: boolean;
   examples?: Lab[];
   walkthrough?: {scene: string; why: string; question: string; answer: string};
 }

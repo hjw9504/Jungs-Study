@@ -22,25 +22,13 @@ import {
   LightBulbIcon,
 } from "@heroicons/react/24/outline";
 import type {StudyItem} from "./types";
-import {stages, additions, securityAdditions} from "./data/curriculum";
+import {stages} from "./data/curriculum";
 import {reviews, reviewLevels} from "./data/review";
-import {labs} from "./data/security";
-import {foundations} from "./data/foundations";
-import walkthroughData from "./data/walkthroughs.json";
-import {questions} from "./data/questions";
-import {cases} from "./data/cases";
-import {highlights} from "./data/highlights";
-import serverIdData from "./data/serverPageIds.json";
-import pageIdData from "./data/interviewPageIds.json";
-import topics from "./data/interview.json";
 
-const pageIds: Record<string, number> = pageIdData;
-const serverIds: Record<number, number> = serverIdData;
-const walkthroughs: Record<string, StudyItem["walkthrough"]> = walkthroughData;
 
 export const filters = [
-  { id: "all", name: "전체 글", icon: Squares2X2Icon },
-  { id: "saved", name: "북마크", icon: BookmarkIcon },
+  {id: "all", name: "전체 글", icon: Squares2X2Icon},
+  {id: "saved", name: "북마크", icon: BookmarkIcon},
 ];
 const partRows: [string, string, typeof AcademicCapIcon, number][] = [
   ["start", "개발 입문", AcademicCapIcon, 1],
@@ -50,6 +38,7 @@ const partRows: [string, string, typeof AcademicCapIcon, number][] = [
   ["net", "네트워크", GlobeAltIcon, 1],
   ["db", "데이터베이스", CircleStackIcon, 5],
   ["spring", "Spring · JPA", SparklesIcon, 4],
+  ["frontend", "프론트엔드 · 풀스택", CodeBracketIcon, 2],
   ["test", "테스트 · 성능 검증", BeakerIcon, 2],
   ["auth", "인증 · 보안", ShieldCheckIcon, 1],
   ["cache", "캐시 · NoSQL", BoltIcon, 3],
@@ -63,15 +52,23 @@ const partRows: [string, string, typeof AcademicCapIcon, number][] = [
   ["practice", "개발 실무 · 기술 리딩", CommandLineIcon, 1],
 ];
 export const parts = partRows.map(([id, name, icon, color]) => ({
-  id: "sec-" + id, slug: id, name, icon, color,
+  id: "sec-" + id,
+  slug: id,
+  name,
+  icon,
+  color,
   before: reviews[id].before,
   question: reviews[id].question,
   order: reviews[id].groups.flatMap((group, index) =>
-    group.split(" ").map(id => ({id, level: reviewLevels[index]}))
+    group.split(" ").map((id) => ({id, level: reviewLevels[index]}))
   ),
 }));
 
-export const customPart = (p: {id: string; name: string}) => ({ ...p, icon: FolderIcon, color: 2 });
+export const customPart = (p: {id: string; name: string}) => ({
+  ...p,
+  icon: FolderIcon,
+  color: 2,
+});
 export const matrix = {
   id: "matrix",
   slug: "matrix",
@@ -79,60 +76,23 @@ export const matrix = {
   icon: AcademicCapIcon,
   color: 3,
 };
-type BundledItem = StudyItem & {pageId: number; sourcePageId: number};
-const matrixTopic = topics.find(t => t.id === "matrix");
-if (!matrixTopic) throw Error("Missing matrix topic");
-export const sheet: BundledItem = {...matrixTopic, sourcePageId: pageIds.matrix, pageId: serverIds[pageIds.matrix]};
-
-function articles(rows: string[][]) {
-  return rows.map(([id, title, tags, basic, applied, advanced, question, answer]) => ({
-    id, title, tags: tags.split("|"),
-    sections: [basic, applied, advanced], question, answer,
-    text: [basic, applied, advanced, question, answer].join(" "),
-  }));
-}
-
-const byId = new Map<string, Omit<StudyItem, "part">>([
-  ...topics,
-  ...[...foundations, ...cases].map(item => ({
-    ...item,
-    text: [...item.sections, item.sample, item.question, item.answer].join(" "),
-  })),
-  ...articles([...additions, ...securityAdditions]),
-].map(topic => [topic.id, topic]));
-
+type IndexedItem = StudyItem & {pageId: number; sourcePageId: number};
+export const lessons: IndexedItem[] = [];
+export let sheet: IndexedItem;
 const stageById = new Map(stages.flatMap(stage => stage.ids.map(id => [id, stage])));
 
-export const lessons: BundledItem[] = parts.flatMap(part => part.order.map(({id, level}, index) => {
-  const stage = stageById.get(id);
-  const topic = byId.get(id);
-  if (!stage || !topic) throw Error("Missing lesson data for " + id);
-  const review = {part: part.id, level, index};
-  const [question, answer] = questions[id] || [topic.question, topic.answer];
-  const examples = labs[id] || [];
-  const summary = topic.highlights || highlights[id];
-  const searchable = examples.flatMap(lab => [
-    lab.name, ...lab.flow.flat(), lab.request, lab.browser, lab.lang, lab.code, lab.check,
-  ]);
-  return {
-    ...topic, sourcePageId: pageIds[id], pageId: serverIds[pageIds[id]], question, answer, part: review.part, review, stage, examples,
-    highlights: summary, walkthrough: walkthroughs[id],
-    searchText: [stage.name, stage.years, question, answer, ...summary, ...searchable, ...Object.values(walkthroughs[id] ?? {})].join(" "),
-    tags: id === "10.5" ? ["OAuth 2.0", ...(topic.tags ?? [])] : topic.tags,
-  };
-}));
-
-export const previews: Record<string, [string, string]> = {
-  1.1: [
-    "프로세스와 스레드의 차이, 그리고 컨텍스트 스위칭",
-    "프로세스와 스레드는 어떤 자원을 공유할까요? 메모리 구조와 실행 흐름을 살펴보고 컨텍스트 스위칭이 일어나는 과정을 정리합니다.",
-  ],
-  2.1: [
-    "TCP 3-Way Handshake와 4-Way Handshake",
-    "TCP 연결을 시작하고 종료할 때 주고받는 패킷을 따라가며 각 단계의 역할과 TIME_WAIT이 필요한 이유를 알아봅니다.",
-  ],
-  5.1: [
-    "Spring의 동작 원리와 Bean 생명주기",
-    "요청이 들어와 응답으로 돌아가기까지의 흐름을 따라가며 IoC와 의존성 주입, AOP 프록시의 역할을 정리합니다.",
-  ],
-};
+// The API decides which pages exist. The course defines their reading order.
+export function setLessons(topics: Map<string, IndexedItem>) {
+  const matrixTopic = topics.get(matrix.id);
+  if (!matrixTopic) throw Error("복습표를 찾을 수 없습니다.");
+  const ordered = parts.flatMap(part => part.order.flatMap(({id, level}, index) => {
+    const stage = stageById.get(id);
+    const topic = topics.get(id);
+    if (!stage || !topic || topic.part !== part.id) return [];
+    return [{...topic, review: {part: part.id, level, index}, stage,
+      searchText: [stage.name, stage.years, topic.searchText].join(" ")}];
+  }));
+  if (!ordered.length) throw Error("공개 학습 글이 없습니다.");
+  lessons.splice(0, lessons.length, ...ordered);
+  sheet = matrixTopic;
+}

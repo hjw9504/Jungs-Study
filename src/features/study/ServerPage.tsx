@@ -45,12 +45,12 @@ export function ServerBody({content}: {content: unknown}) {
   );
 }
 
-export function PageStatus({pages, fallback}: {pages: ReturnType<typeof useStudyPages>; fallback: boolean}) {
+export function PageStatus({pages}: {pages: ReturnType<typeof useStudyPages>}) {
   if (pages.loading) return <small role="status">학습 글을 불러오는 중…</small>;
   if (!pages.error) return null;
   return (
     <p role="alert" className="study-error">
-      {pages.error} {fallback && "기본 학습 자료를 표시합니다."}
+      {pages.error}
       <button className="link" onClick={pages.retry}>다시 시도</button>
     </p>
   );
