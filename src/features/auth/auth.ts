@@ -1,3 +1,4 @@
+import {apiFetch} from "./apiFetch";
 import {loginDestination, loginRoute, normalizeLocation, routeAt} from "../../app/routes";
 import { useState, useEffect, useRef } from "react";
 
@@ -41,8 +42,10 @@ function cookie(key: string) {
   catch { return ""; }
 }
 function save(key: string, value: string | number, seconds = 3600) {
+  // The OAuth handoff needs Lax. Refresh runs only inside the app.
+  const sameSite = key === "refreshToken" ? "Strict" : "Lax";
   document.cookie = key + "=" + encodeURIComponent(value) +
-    "; Path=/; SameSite=Lax; Max-Age=" + seconds +
+    "; Path=/; SameSite=" + sameSite + "; Max-Age=" + seconds +
     (window.location.protocol === "https:" ? "; Secure" : "");
 }
 function claims(token?: string): {sub?: string; exp?: number} {
@@ -59,8 +62,8 @@ const postErrors: Record<string, string> = {
   "email/verify/code": "인증 코드가 올바르지 않습니다.",
 };
 async function post(path: string, data: object, headers: Record<string, string> = {}) {
-  const response = await fetch("/api/" + path, {
-    method: "POST", cache: "no-store",
+  const response = await apiFetch("/api/" + path, {
+    method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(data),
   });
@@ -75,8 +78,8 @@ async function post(path: string, data: object, headers: Record<string, string> 
 
 export async function userIdExists(id: string) {
   const params = new URLSearchParams({ user_id: id });
-  const response = await fetch("/api/user/check/userId?" + params, {
-    method: "GET", cache: "no-store",
+  const response = await apiFetch("/api/user/check/userId?" + params, {
+    method: "GET",
     headers: { "Content-Type": "application/json" },
   });
   const json = response.ok && await response.json();
@@ -144,7 +147,8 @@ async function socialResult(params: URLSearchParams) {
   const request = clearSocialRequest();
   const idpType = params.get("idp_type")?.toLowerCase();
   const idp_token = params.get("idp_token");
-  if (!idp_token || !Number.isFinite(request?.time) || request.provider !== idpType ||
+  if (!idp_token || params.getAll("idp_token").length !== 1 || params.getAll("idp_type").length !== 1 ||
+      !Number.isFinite(request?.time) || request.time > Date.now() || request.provider !== idpType ||
       Date.now() >= request.time + socialLifetime || !idpType || !Object.hasOwn(providers, idpType))
     throw Error("간편 로그인을 다시 시작해 주세요.");
   const target = new URL(request.path || "/", studyUrl);
@@ -176,9 +180,10 @@ function persist(data: LoginResult, renewing = false) {
   const accessAge = Math.ceil((session.expires - Date.now()) / 1000);
   const refresh = data.refresh_token;
   const exp = claims(refresh).exp;
-  const fallback = Number(process.env.REACT_APP_REFRESH_MAX_AGE) || 14 * 86400;
+  const configured = Number(process.env.REACT_APP_REFRESH_MAX_AGE);
+  const maxAge = Number.isSafeInteger(configured) && configured > 0 ? configured : 14 * 86400;
   const refreshAge = !refresh ? 0 : exp != null && Number.isFinite(exp)
-    ? Math.max(0, Math.floor(exp - Date.now() / 1000)) : fallback;
+    ? Math.min(maxAge, Math.max(0, Math.floor(exp - Date.now() / 1000))) : maxAge;
   save("accessToken", session.token, accessAge);
   // An unchanged RT keeps its original cookie deadline.
   if (!renewing || (refresh && refresh !== cookie("refreshToken")))
@@ -242,7 +247,7 @@ function sessionClient(initial: LoginSession, owner: React.MutableRefObject<Sess
     if (!cookie("accessToken") || current.expires <= Date.now()) return refresh();
   }
   async function authFetch(url: string, options: RequestInit) {
-    const send = () => fetch(url, {
+    const send = () => apiFetch(url, {
       ...options, headers: { ...options.headers, Authorization: "Bearer " + current.token },
     });
     await check();
@@ -335,19 +340,27 @@ export function useAuth() {
     window.addEventListener("popstate", normalizeLocation);
     async function restore() {
       const route = routeAt(window.location.pathname);
-      const params = new URLSearchParams(route ? window.location.hash.slice(1) || window.location.search : "");
-      const provider = params.get("social");
-      if (route && provider && Object.hasOwn(providers, provider) && window.location.origin === new URL(studyUrl).origin) {
-        window.history.replaceState(null, "", route.path + window.location.search);
-        window.location.replace(startSocial(provider));
-        return;
-      }
-      if (params.has("idp_token") || params.has("idp_type")) {
+      const query = new URLSearchParams(window.location.search);
+      const hash = new URLSearchParams(window.location.hash.slice(1));
+      const callbacks = [query, hash].filter(p => p.has("idp_token") || p.has("idp_type"));
+      if (callbacks.length) {
         window.history.replaceState(null, "", new URL(studyUrl).pathname);
+        if (!route || callbacks.length !== 1 || query.has("social") || hash.has("social")) {
+          clearSocialRequest();
+          throw Error("간편 로그인을 다시 시작해 주세요.");
+        }
+        const params = callbacks[0];
         const { signup, user } = await socialResult(params);
         if (!active) return;
         if (signup) setPendingSignup(signup);
         else signIn(user);
+        return;
+      }
+      const provider = hash.get("social") || query.get("social");
+      if (route && provider && Object.hasOwn(providers, provider) && window.location.origin === new URL(studyUrl).origin) {
+        query.delete("social");
+        window.history.replaceState(null, "", route.path + (query.toString() ? "?" + query : ""));
+        window.location.replace(startSocial(provider));
         return;
       }
       const token = cookie("accessToken");
@@ -369,11 +382,12 @@ export function useAuth() {
         if (!(err instanceof Error) || !("status" in err) || err.status !== 401) throw err;
         verified = false;
       }
-      if (!active || cookie("memberId") !== user) return;
+      // A different tab may have logged out or replaced the session during verification.
+      if (!active || cookie("memberId") !== user || cookie("accessToken") !== token) return;
       const client = sessionClient(current, owner, setSession, setError);
-      if (verified === false || !cookie("accessToken") || current.expires <= Date.now())
+      if (verified === false || current.expires <= Date.now())
         return client.refresh();
-      if (cookie("accessToken") === token) client.publish();
+      client.publish();
     }
     restore().catch(err => {
       if (active) setError(err instanceof TypeError || err instanceof SyntaxError

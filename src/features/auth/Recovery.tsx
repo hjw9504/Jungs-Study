@@ -1,3 +1,4 @@
+import {apiFetch} from "./apiFetch";
 import {useState} from "react";
 import {userIdExists} from "./auth";
 
@@ -11,8 +12,8 @@ const errors: Record<string, string> = {
 };
 
 async function request(path: string, body: object) {
-  const response = await fetch("/api/user/reset/" + path, {
-    method: "POST", cache: "no-store", headers: {"Content-Type": "application/json"},
+  const response = await apiFetch("/api/user/reset/" + path, {
+    method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify(body),
   });
   const json = await response.json();

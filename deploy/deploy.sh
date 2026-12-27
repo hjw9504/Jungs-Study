@@ -13,6 +13,10 @@ key=/Users/hanjungwoo/.ssh/id_ed25519
 server=linuxuser@64.176.241.143
 
 PUBLIC_URL=/ npm run build
+if [[ -d build/login ]]; then
+  echo 'build/login 폴더가 /login 페이지와 충돌합니다. 정적 파일 경로를 변경하세요.' >&2
+  exit 1
+fi
 COPYFILE_DISABLE=1 tar --no-xattrs -cvf build.tar ./build
 url="https://jungs-auth.dev/"
 scp -i "$key" build.tar "$server:jungs-study-build.tar"
@@ -37,8 +41,10 @@ sudo chmod -R 755 "$target"
 REMOTE
 
 echo "업로드 완료. $url 확인 중"
-if ! curl -fsSL --max-time 15 "$url" | cmp -s build/index.html -; then
-  echo "서버 응답이 배포한 index.html과 일치하는지 확인하지 못했습니다: $url" >&2
-  exit 1
-fi
+for page in "$url" "${url}login"; do
+  if ! curl -fsSL --max-time 15 "$page" | cmp -s build/index.html -; then
+    echo "서버 응답이 배포한 index.html과 일치하는지 확인하지 못했습니다: $page" >&2
+    exit 1
+  fi
+done
 echo "배포 확인 완료 $url"

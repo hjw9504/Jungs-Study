@@ -7,6 +7,12 @@ import ThemeToggle, {useTheme} from "../../components/ThemeToggle";
 import type {Auth} from "./auth";
 import React from "react";
 
+const providerIcons: Record<string, string> = {
+  kakao: "kakao.svg",
+  naver: "naver.png",
+  google: "google.png",
+};
+
 type LoginProps = Pick<
   Auth,
   | "login"
@@ -213,10 +219,17 @@ export default function Login({
             <button
               key={key}
               className={key}
+              aria-label={`${name}로 로그인`}
+              title={`${name}로 로그인`}
               disabled={busy}
               onClick={() => window.location.assign(startSocial(key))}
             >
-              {name}로 로그인
+              <img
+                src={process.env.PUBLIC_URL + "/images/providers/" + providerIcons[key]}
+                alt=""
+                width="48"
+                height="48"
+              />
             </button>
           ))}
         </div>

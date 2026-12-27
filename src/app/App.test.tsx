@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { act, Simulate } from "react-dom/test-utils";
 import App from "./App";
+import { apiFetch } from "../features/auth/apiFetch";
 import { startSocial } from "../features/auth/auth";
 import { lessons, parts, sheet } from "../features/study/library";
 declare global {
@@ -237,8 +238,13 @@ test("login offers social providers and registration", async () => {
   await mountLogin();
   expect(query("iframe")).toBeNull();
   expect(query("nav")).toBeNull();
-  expect(Array.from(document.querySelectorAll(".providers button"), button => button.textContent))
+  const buttons = Array.from(document.querySelectorAll(".providers button"));
+  expect(buttons[0].textContent).toBe("");
+  expect(buttons.map(button => button.getAttribute("aria-label")))
     .toEqual(["카카오로 로그인", "네이버로 로그인", "구글로 로그인"]);
+  expect(buttons.map(button => button.querySelector('img[alt=""]')?.getAttribute("src")))
+    .toEqual(["/images/providers/kakao.svg", "/images/providers/naver.png", "/images/providers/google.png"]
+      .map(path => process.env.PUBLIC_URL + path));
   expect(el('.auth-switch a').textContent).toBe("회원가입");
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -364,6 +370,27 @@ test("expired social signup cannot create an account", async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(el('[role="alert"]').textContent).toContain("만료");
 });
+
+test.each([
+  "/?idp_type=google&idp_token=a&idp_token=b",
+  "/?idp_type=google&idp_token=a#idp_type=google&idp_token=b",
+  "/?idp_type=google&idp_token=a#social=google",
+])("ambiguous callback is removed before sending credentials: %s", async url => {
+  startSocial("google", "https://jungs-auth.dev");
+  window.history.replaceState(null, "", url);
+  await mount();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(window.location.search + window.location.hash).toBe("");
+  expect(sessionStorage.getItem("jungs.study.oauth")).toBeNull();
+});
+
+test.each(["https://example.org/api/memo", "//example.org/api", "/api/../login", "/api/%2e%2e/login"])(
+  "rejects credential requests outside the local API: %s", async url => {
+    await mountLogin();
+    await expect(apiFetch(url, {})).rejects.toThrow("API");
+    expect(fetch).not.toHaveBeenCalled();
+  }
+);
 
 test("unsolicited callback cannot log in", async () => {
   window.history.replaceState(null, "", "/?idp_type=google&idp_token=test");
@@ -1309,6 +1336,7 @@ test.each(["", "x." + btoa(JSON.stringify({sub: "22", exp: 1})) + ".x"])(
     expect(fetch).toHaveBeenCalledWith("/api/token/refresh", expect.objectContaining({
       body: JSON.stringify({member_id: "22"}),
       headers: expect.objectContaining({"x-refresh-token": "old"}),
+      mode: "same-origin", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
     }));
     expect(document.cookie).toContain("refreshToken=new");
     expect(document.cookie).toContain("accessToken=fresh");
@@ -1386,7 +1414,7 @@ test("access and refresh cookie lifetimes are independent", async () => {
     input("[name=password]", "test");
     await act(async () => { Simulate.submit(el("form")); });
     expect(cookies).toHaveBeenCalledWith(expect.stringMatching(/^accessToken=at;.*Max-Age=3600/));
-    expect(cookies).toHaveBeenCalledWith(expect.stringMatching(/^refreshToken=rt;.*Max-Age=1209600/));
+    expect(cookies).toHaveBeenCalledWith(expect.stringMatching(/^refreshToken=rt;.*SameSite=Strict; Max-Age=1209600/));
     expect(cookies).toHaveBeenCalledWith(expect.stringMatching(/^memberId=22;.*Max-Age=1209600/));
   } finally {
     cookies.mockRestore();
