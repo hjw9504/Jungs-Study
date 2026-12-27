@@ -280,3 +280,13 @@
   font-size: .95em;
 }
 .course-picker .link { white-space: normal; text-align: left; }
+
+.lesson-outline .walkthrough {
+  border-left: 3px solid var(--blue);
+  margin: 1.3em 0;
+  padding: .2em 0 .2em 1em;
+}
+.walkthrough h3 { color: var(--heading); font-size: 1.04em; margin: 0 0 .5em; }
+.walkthrough p { margin: 0 0 .8em; }
+.walkthrough summary span { flex-shrink: 0; }
+.walkthrough details p { white-space: pre-line; }

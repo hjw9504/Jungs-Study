@@ -208,7 +208,7 @@ export default function Career({
                 : "지원할 직무에 맞춰 경험과 성과를 정리하세요."}
             </p>
           </div>
-          <img src="./desk.svg" alt="" />
+          <img src={process.env.PUBLIC_URL + (jobs ? "/job-search.svg" : "/resume-editor.svg")} alt="" />
         </div>
         <div className="line heading">
           <h2>

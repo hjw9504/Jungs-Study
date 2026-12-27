@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Dialog } from "../../components/Dialog";
 
-export function Editor({ item, parts, save, close }) {
+export function Editor({ item, parts, categoryIds, save, close }) {
   const [draft, set] = useState(item);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const note = item.kind === "notes";
+  const canPublish = !note && !item.id && categoryIds.has(draft.part);
+  const server = canPublish && draft.destination !== "local";
   function bind(key) {
     return {
       value: draft[key] || "",
@@ -26,7 +28,8 @@ export function Editor({ item, parts, save, close }) {
           try {
             await save({
               ...draft,
-              ...(!note && { id: item.id || crypto.randomUUID(), date: Date.now() }),
+              ...(!note && (server ? {destination: "server"} :
+                {destination: "local", id: item.id || crypto.randomUUID(), date: Date.now()})),
               title: draft.title.trim(),
             });
           } catch (err) {
@@ -40,6 +43,7 @@ export function Editor({ item, parts, save, close }) {
         <input
           disabled={busy}
           required
+          maxLength={server ? 255 : undefined}
           aria-label="제목"
           placeholder="제목"
           {...bind("title")}
@@ -63,9 +67,24 @@ export function Editor({ item, parts, save, close }) {
           }
           {...bind("text")}
         />
-        <small>{note ? (item.id && item.memoId == null
+        {canPublish && (
+          <label>저장 위치
+            <select disabled={busy} value={server ? "server" : "local"}
+              onChange={event => set({...draft, destination: event.target.value})}>
+              <option value="server">서버</option>
+              <option value="local">이 브라우저</option>
+            </select>
+          </label>
+        )}
+        {server ? (
+          <label className="publish-page">
+            <input type="checkbox" checked={!!draft.published} disabled={busy}
+              onChange={event => set({...draft, published: event.target.checked})} />
+            로그인한 회원에게 공개
+          </label>
+        ) : <small>{note ? (item.id && item.memoId == null
           ? "저장하면 이 브라우저의 메모를 서버로 옮깁니다."
-          : "내 계정에 메모가 저장됩니다.") : "이 브라우저에 글이 저장됩니다."}</small>
+          : "내 계정에 메모가 저장됩니다.") : "이 브라우저에 글이 저장됩니다."}</small>}
         {error && <p role="alert">{error}</p>}
         <button
           className="primary"

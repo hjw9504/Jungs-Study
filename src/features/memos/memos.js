@@ -17,7 +17,7 @@ export async function requestMemo(authFetch, method, id, fields) {
 }
 
 function validateMemo(row) {
-  if (row?.id == null || typeof row.title !== "string" || typeof row.body !== "string")
+  if (!Number.isSafeInteger(row?.id) || row.id < 1 || typeof row.title !== "string" || typeof row.body !== "string")
     throw Error("메모 응답을 확인할 수 없습니다.");
 }
 
@@ -27,46 +27,63 @@ export function toNote(row, folders, links) {
   return {
     id, memoId: row.id, kind: "notes", title: row.title, text: row.body,
     part: folders.find(p => p.name === row.category)?.id || "",
-    date: row.register_time?.replace(" ", "T"),
+    date: row.register_time ?? row.registerTime,
     ...links?.[id],
   };
 }
 
-export function useMemoList(authFetch, active) {
-  const [rows, setRows] = useState([]);
+export function useMemoList(authFetch, active, memoId) {
+  const [list, setList] = useState(null);
+  const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [revision, setRevision] = useState(0);
+  const hasList = list !== null;
+
   useEffect(() => {
-    if (!active) return;
+    if (!active) setList(null);
+  }, [active]);
+
+  useEffect(() => {
     let live = true;
-    setLoading(true);
     setError("");
-    requestMemo(authFetch, "GET").then(list => {
+    setDetail(null);
+    if (!active || (memoId == null && hasList)) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    requestMemo(authFetch, "GET", memoId).then(result => {
       if (!live) return;
-      if (!Array.isArray(list)) throw Error("메모 목록을 확인할 수 없습니다.");
-      list.forEach(validateMemo);
-      setRows(list);
+      if (memoId != null) {
+        validateMemo(result);
+        if (result.id !== memoId) throw Error("요청한 메모와 응답이 일치하지 않습니다.");
+        setDetail(result);
+        setList(rows => rows?.map(row => row.id === memoId ? result : row) ?? null);
+      } else {
+        if (!Array.isArray(result)) throw Error("메모 목록을 확인할 수 없습니다.");
+        result.forEach(validateMemo);
+        setList(result);
+      }
     }).catch(err => {
       if (live) setError(err.message);
     }).finally(() => {
       if (live) setLoading(false);
     });
     return () => { live = false; };
-  }, [authFetch, active, revision]);
-  function reload() {
-    setRevision(n => n + 1);
-  }
+  }, [authFetch, active, memoId, hasList, revision]);
+
   function changed(id, row) {
-    setRows(previous => {
+    setDetail(row ?? null);
+    setList(previous => {
+      if (!previous) return null;
       if (!row) return previous.filter(item => item.id !== id);
       if (id == null) return [row, ...previous];
       return previous.map(item => item.id === id ? row : item);
     });
-    reload();
   }
-  function refreshRow(row) {
-    setRows(previous => previous.map(item => item.id === row.id ? row : item));
-  }
-  return { rows, error, loading, reload, changed, refreshRow };
+  return {
+    rows: list ?? [], detail: detail?.id === memoId ? detail : null,
+    error, loading, reload: () => setRevision(n => n + 1), changed,
+  };
 }

@@ -9,11 +9,18 @@ import "../../styles/home.css";
 
 const questions = lessons.filter(item => item.question && item.answer);
 
-export default function Home({query, change, navigate, articles, recent}) {
+export default function Home({query, change, navigate, articles, recent, pages, posts}) {
   const [expanded, setExpanded] = useState(false);
+  const [topic, setTopic] = useState("");
+  const [limit, setLimit] = useState(5);
+  const featured = [22, 80].map(id => posts.find(post => post.pageId === id)).filter(Boolean);
+  const picks = [52, 83, 43, 90, 114];
+  const feed = topic ? posts.filter(post => post.part === "sec-" + topic) :
+    [...picks.map(id => posts.find(post => post.pageId === id)).filter(Boolean),
+      ...posts.filter(post => !picks.includes(post.pageId) && !featured.includes(post))];
   const today = questions[dayNumber() % questions.length];
   const searching = Boolean(query.trim());
-  const terms = searching ? searchTerms(query).map(({entry}) => entry) : [];
+  const terms = searching ? searchTerms(query, pages.knownTerms()).map(({entry}) => entry) : [];
 
   function link(item, label, className) {
     const term = item.lessonId != null;
@@ -46,10 +53,12 @@ export default function Home({query, change, navigate, articles, recent}) {
     <main className="home-page">
       <section className="home-intro">
         <div>
-          <h1>오늘은 무엇을 공부할까요?</h1>
+          <strong className="home-kicker">JUNGS TECH　/　ENGINEERING BLOG</strong>
+          <h1>백엔드 개발 이야기</h1>
+          <p>코드 한 줄부터 분산 시스템까지, 동작 원리를 사례로 풀어봅니다.</p>
           <label className="home-search">
             <MagnifyingGlassIcon aria-hidden="true" />
-            <input type="search" aria-label="통합 검색" placeholder="기술면접 질문과 개발 용어 검색"
+            <input type="search" aria-label="통합 검색" placeholder="기술 글과 개발 용어 검색"
               value={query} onChange={event => change({query: event.target.value}, {push: !query})} />
           </label>
         </div>
@@ -64,6 +73,40 @@ export default function Home({query, change, navigate, articles, recent}) {
       ) : (
         <>
           {recent && link(recent, <><strong>이어서 공부하기</strong><span>{recent.title}</span></>, "home-resume")}
+          <section className="blog-featured">
+            <h2>추천 글</h2>
+            <div>
+              {featured.map(item => link(item, <span>
+                <small>{item.pageId === 22 ? "JAVA　/　JVM" : "REDIS　/　DISTRIBUTED SYSTEMS"}</small>
+                <strong>{item.title}</strong>
+                <span>{item.walkthrough?.scene || item.question}</span>
+              </span>, "home-article"))}
+            </div>
+          </section>
+          <section className="blog-feed">
+            <div className="line">
+              <h2>기술 글</h2>
+              <PageLink path="/interview" open={() => navigate("interview")}>전체 글 보기 →</PageLink>
+            </div>
+            <div className="blog-tags">
+              {[["", "전체"], ["jvm", "Java"], ["spring", "Spring"], ["db", "DB"], ["cache", "캐시"],
+                ["msg", "메시지 큐"], ["k8s", "인프라"], ["ai", "AI"]].map(([slug, label]) =>
+                <button key={slug} aria-pressed={topic === slug}
+                  onClick={() => { setTopic(slug); setLimit(5); }}>{label}</button>)}
+            </div>
+            {feed.slice(0, limit).map(item => {
+              const part = parts.find(p => p.id === item.part);
+              return link(item, <>
+                <span className={"post-icon tone" + part.color}><part.icon aria-hidden="true" /></span>
+                <span className="post-text">
+                  <small>{part.name}　·　약 {Math.max(1, Math.ceil((item.text || "").length / 500))}분 읽기</small>
+                  <strong>{item.title}</strong>
+                  <span>{item.walkthrough?.scene || item.question}</span>
+                </span>
+              </>, "blog-post");
+            })}
+            {feed.length > limit && <button className="blog-more" onClick={() => setLimit(limit + 5)}>글 더 보기 ↓</button>}
+          </section>
           <section className="home-topics">
             <div className="line">
               <h2>분야별 학습</h2>

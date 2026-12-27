@@ -1,4 +1,6 @@
-// Permanent page ID, Korean term, English name, abbreviation, definition, example, lesson ID, search aliases.
+import serverIds from "./serverPageIds.json";
+
+// Original page ID, Korean term, English name, abbreviation, definition, example, lesson ID, search aliases.
 export const terms = [
   [20001, "자바 가상 머신", "Java Virtual Machine", "JVM", "바이트코드를 실행하고 메모리와 스레드를 관리하는 실행 환경.", "힙 사용량이 낮은데도 컨테이너가 종료됐다면 JVM의 네이티브 메모리도 확인한다.", "4.1"],
   [20002, "가비지 컬렉션", "Garbage Collection", "GC", "더 이상 도달할 수 없는 객체의 메모리를 회수하는 과정.", "응답 지연 시점과 GC 정지 시간을 겹쳐 본다.", "4.1", "가비지 컬렉터"],
@@ -125,6 +127,6 @@ export const terms = [
   [20123, "첫 토큰 응답 시간", "Time to First Token", "TTFT", "요청을 보낸 뒤 첫 출력 토큰을 받기까지 걸린 시간.", "첫 글자가 빨리 보여도 최종 검증까지 오래 걸리면 전체 처리 시간도 확인한다.", "17.9"],
   [20124, "다형성", "Polymorphism", "", "같은 계약에 대한 호출이 실제 객체에 따라 다르게 동작하는 성질.", "Payment의 pay를 호출하면 카드와 포인트가 각자의 방식으로 처리한다.", "18.4"],
   [20125, "기본 키", "Primary Key", "PK", "테이블에서 각 행을 유일하게 식별하는 열 또는 열의 조합.", "주문 번호로 한 주문을 찾는다.", "18.14"],
-].map(([pageId, name, english, short, definition, example, lessonId, aliases = ""]) =>
-  ({pageId, name, english, short, definition, example, lessonId, aliases})
+].map(([sourcePageId, name, english, short, definition, example, lessonId, aliases = ""]) =>
+  ({sourcePageId, pageId: serverIds[sourcePageId], name, english, short, definition, example, lessonId, aliases})
 );

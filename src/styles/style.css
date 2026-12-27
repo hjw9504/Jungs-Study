@@ -1075,3 +1075,15 @@ header .login[aria-current="page"] { color: var(--blue); font-weight: 650; }
 .account-links a:hover { border-color: var(--blue); }
 .account-page .logout { margin-top: 16px; min-height: 44px; }
 .account-page .logout:hover { color: var(--blue); }
+
+.publish-page { display: flex; align-items: center; gap: 8px; }
+.publish-page input { width: 18px; height: 18px; }
+.study-error { margin: 12px 0; color: var(--muted); }
+.study-error button { margin-left: 10px; }
+.server-body { line-height: 1.8; overflow-wrap: anywhere; }
+.server-body section { margin-block: 24px; }
+.server-body pre { padding: 16px; overflow: auto; background: var(--surface); border-radius: 10px; }
+
+dialog:has(.server-editor) { width: min(680px, 94vw); max-height: 90dvh; }
+.server-editor textarea { min-height: 0; }
+.server-editor label { gap: 6px; }

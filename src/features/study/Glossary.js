@@ -1,6 +1,8 @@
 import Pagination, {paginate} from "./Pagination";
 import { ArrowRightIcon, BookOpenIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import {viewPath, partPath} from "../../app/routes";
+import {useVisibleParts} from "./studyPages";
+import {PageStatus, ServerBody} from "./ServerPage";
 import {CopyLink, PageLink} from "./PageLink";
 import { terms } from "./data/glossary";
 import { lessons, parts } from "./library";
@@ -26,20 +28,51 @@ function rank(term, search) {
   return term.description.includes(search) ? 3 : -1;
 }
 
-export function searchTerms(query) {
+function serverTerm(local, row) {
+  if (!row) return local;
+  const {english, short, aliases} = row.content;
+  const entry = {
+    ...local, name: row.title, server: row,
+    english: typeof english === "string" ? english : local.english,
+    short: typeof short === "string" ? short : local.short,
+    aliases: typeof aliases === "string" ? normalize(aliases) : local.aliases,
+    description: normalize([row.summary, ...row.tags, row.text].join(" ")),
+  };
+  entry.names = [entry.name, entry.english, entry.short].map(normalize);
+  return entry;
+}
+
+export function searchTerms(query, remote) {
   const search = normalize(query);
-  return entries.map(entry => ({entry, rank: rank(entry, search)}))
+  return entries.map(local => {
+    const entry = serverTerm(local, remote?.get(local.pageId));
+    return {entry, rank: rank(entry, search)};
+  })
     .filter(match => match.rank >= 0)
     .sort((a, b) => a.rank - b.rank);
 }
 
-export default function Glossary({id, list, query, filter, page, change, navigate, drawer, toggle}) {
-  const detail = entries.find(entry => entry.pageId === id);
-  const matches = searchTerms(query);
+export default function Glossary({edit, id, list, query, filter, page, change, navigate, drawer, toggle, pages}) {
+  const local = entries.find(entry => entry.pageId === id);
+  const detail = local && serverTerm(local, pages.detail);
+  const matches = searchTerms(query, pages.knownTerms());
   const results = matches.filter(({entry}) => filter === "all" || entry.lesson.part === filter);
   const pagination = paginate(results, page);
+  useVisibleParts(pages.loadVisible, detail ? [] : pagination.items.map(({entry}) => entry.lesson.part));
   const categories = [{id: "all", name: "전체 용어", icon: BookOpenIcon}, ...parts];
   const selected = categories.find(item => item.id === filter);
+  function renderBody(entry) {
+    const row = detail ? pages.detail : entry.server;
+    if (row) return <>
+      {!row.published && <small>비공개 · 관리자만 볼 수 있습니다.</small>}
+      {detail ? <ServerBody content={row.content} /> :
+        <p>{row.summary || (typeof row.content.definition === "string" ? row.content.definition : "상세 보기")}</p>}
+    </>;
+    return <>
+      <p>{entry.definition}</p>
+      <p className="term-example"><strong>예시</strong> {entry.example}</p>
+    </>;
+  }
   return (
     <>
       <aside aria-label="용어 분류" className={drawer ? "open" : ""}>
@@ -60,9 +93,13 @@ export default function Glossary({id, list, query, filter, page, change, navigat
         })}
       </aside>
       <main className="glossary">
+        <PageStatus pages={pages} fallback={!!detail} />
         {detail ? (
           <div className="line term-tools">
             <button className="link" onClick={list}>← 목록으로</button>
+            {pages.update && pages.detail && (
+              <button onClick={() => edit(pages.detail)}>수정</button>
+            )}
             <CopyLink title={detail.name} path={viewPath({tab: "glossary", id})} />
           </div>
         ) : (
@@ -90,8 +127,7 @@ export default function Glossary({id, list, query, filter, page, change, navigat
               </h3>
             )}
             <p lang="en">{entry.english}</p>
-            <p>{entry.definition}</p>
-            <p className="term-example"><strong>예시</strong> {entry.example}</p>
+            {renderBody(entry)}
             <button onClick={() => navigate("interview", "all", entry.lessonId)}>
               {entry.lesson.title}<ArrowRightIcon />
             </button>

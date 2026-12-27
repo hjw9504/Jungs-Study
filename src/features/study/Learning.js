@@ -133,6 +133,16 @@ export function LessonBody({lesson, quiz = false}) {
           <div className="stage-content" dangerouslySetInnerHTML={{__html: html}} />
         </details>
       ))}
+      {lesson.walkthrough && (
+        <section className="walkthrough">
+          <h3>{lesson.walkthrough.scene}</h3>
+          <p>{lesson.walkthrough.why}</p>
+          <details>
+            <summary><span>확인 문제</span>{lesson.walkthrough.question}</summary>
+            <p>{lesson.walkthrough.answer}</p>
+          </details>
+        </section>
+      )}
       {lesson.tags?.length > 0 && <p className="lesson-tags">{lesson.tags.join(" · ")}</p>}
       {rest && <div dangerouslySetInnerHTML={{__html: rest}} />}
       {lesson.examples?.map(lab => (

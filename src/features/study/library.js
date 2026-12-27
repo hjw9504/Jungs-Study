@@ -25,9 +25,11 @@ import {stages, additions, securityAdditions} from "./data/curriculum";
 import {reviews, reviewLevels} from "./data/review";
 import {labs} from "./data/security";
 import {foundations} from "./data/foundations";
+import walkthroughs from "./data/walkthroughs.json";
 import {questions} from "./data/questions";
 import {cases} from "./data/cases";
 import {highlights} from "./data/highlights";
+import serverIds from "./data/serverPageIds.json";
 import pageIds from "./data/interviewPageIds.json";
 import topics from "./data/interview.json";
 
@@ -71,7 +73,7 @@ export const matrix = {
   icon: AcademicCapIcon,
   color: 3,
 };
-export const sheet = {...topics.find(t => t.id === "matrix"), pageId: pageIds.matrix};
+export const sheet = {...topics.find(t => t.id === "matrix"), sourcePageId: pageIds.matrix, pageId: serverIds[pageIds.matrix]};
 
 function articles(rows) {
   return rows.map(([id, title, tags, basic, applied, advanced, question, answer]) => ({
@@ -103,9 +105,9 @@ export const lessons = parts.flatMap(part => part.order.map(({id, level}, index)
     lab.name, ...lab.flow.flat(), lab.request, lab.browser, lab.lang, lab.code, lab.check,
   ]);
   return {
-    ...topic, pageId: pageIds[id], question, answer, part: review.part, review, stage, examples,
-    highlights: summary,
-    searchText: [stage.name, stage.years, question, answer, ...summary, ...searchable].join(" "),
+    ...topic, sourcePageId: pageIds[id], pageId: serverIds[pageIds[id]], question, answer, part: review.part, review, stage, examples,
+    highlights: summary, walkthrough: walkthroughs[id],
+    searchText: [stage.name, stage.years, question, answer, ...summary, ...searchable, ...Object.values(walkthroughs[id])].join(" "),
     tags: id === "10.5" ? ["OAuth 2.0", ...topic.tags] : topic.tags,
   };
 }));

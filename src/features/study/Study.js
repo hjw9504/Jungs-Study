@@ -1,6 +1,7 @@
 import Pagination, {paginate, pageForIndex} from "./Pagination";
+import {formatServerDate} from "../../app/serverDate";
 import {requestMemo, toNote, useMemoList} from "../memos/memos";
-import {tabs, tabById, viewPath, partPath, routeAt} from "../../app/routes";
+import {tabs, tabById, viewPath, partPath, routeAt, serverIdentity, memoIdOf} from "../../app/routes";
 import useStudyHistory, {home} from "./useStudyHistory";
 import {CopyLink, PageLink} from "./PageLink";
 import Account from "../auth/Account";
@@ -32,12 +33,16 @@ import {
   previews,
 } from "./library";
 import {CoursePicker, LessonBody} from "./Learning";
+import {useStudyPages, useVisibleParts, mergeLesson, categoryIds} from "./studyPages";
+import {PageStatus, ServerBody} from "./ServerPage";
 import {Editor} from "./Editor";
+import ServerEditor from "./ServerEditor";
 import {Dialog} from "../../components/Dialog";
 import Reader, {readingSize} from "./Reader";
 import ThemeToggle, {initializeGuide, useTheme} from "../../components/ThemeToggle";
 import guide from "./data/guide.json";
 
+const CodeNotes = lazy(() => import("../code/CodeNotes"));
 const Career = lazy(() => import("../career/Career"));
 const intervals = {모름: 1, 애매함: 3, 이해함: 7};
 
@@ -66,6 +71,7 @@ export default function Study(props) {
   return <Dashboard {...props} />;
 }
 function Dashboard({auth, openLogin}) {
+  const codeSession = React.useRef(null);
   const theme = useTheme();
   const key = auth.user && "jungs.study.member." + auth.user;
   const [data, setData] = useState(() => {
@@ -96,10 +102,12 @@ function Dashboard({auth, openLogin}) {
           (link) => link.sourceId === id
         )
     );
-  const memos = useMemoList(auth.authFetch, showMemos);
   const folders = [...parts, ...data.folders.map(customPart)];
   const noteFolders = [...folders, matrix];
-  for (const {category} of memos.rows) {
+  const memoId = notes ? memoIdOf(id) : null;
+  const memos = useMemoList(auth.authFetch, showMemos, memoId);
+  const memoRows = memoId ? [memos.detail].filter(Boolean) : memos.rows;
+  for (const {category} of memoRows) {
     if (category && !noteFolders.some((p) => p.name === category))
       noteFolders.push(
         customPart({id: "category:" + category, name: category})
@@ -109,12 +117,28 @@ function Dashboard({auth, openLogin}) {
   const partOf = (x) =>
     noteFolders.find((p) => p.id === x.part) ||
     customPart({id: "", name: "미분류"});
-  const remote = memos.rows.map((row) =>
+  const remote = memoRows.map((row) =>
     toNote(row, noteFolders, data.memoLinks)
   );
+  const pages = useStudyPages(auth, {tab, filter, id});
   const personal = data.items.filter((x) => x.kind === (interview ? "blog" : tab));
+  const replacements = pages.knownPages();
+  const catalog = [...lessons, sheet].map(item => {
+    const replacement = replacements.get(item.id);
+    if (!replacement) return item;
+    replacements.delete(item.id);
+    return mergeLesson(item, replacement);
+  });
+  const serverArticles = [...replacements.values()];
   const ratings = data.ratings || {};
-  const library = learning || landing ? [...lessons, sheet, ...data.items.filter(x => x.kind === "blog")] : [];
+  const library = [...serverArticles, ...catalog, ...data.items.filter(x => x.kind === "blog")];
+  // Remember links, not private server bodies, across sessions.
+  for (const ref of new Set([...(data.recent || []), ...data.saved])) {
+    const server = serverIdentity(ref);
+    if (server && !replacements.has(ref)) {
+      library.push({...server, id: ref, title: "서버 학습 글 #" + server.pageId, text: ""});
+    }
+  }
   const recent = (data.recent || []).map(id => library.find(x => x.id === id)).filter(Boolean);
   const groups = learning && [
     {id: "all", name: "최근 본 글", items: recent},
@@ -123,12 +147,13 @@ function Dashboard({auth, openLogin}) {
     {id: "weak", name: "취약 질문", items: lessons.filter(x => inCourse(x, "weak", ratings[x.id]))},
   ];
   const group = learning && groups.find(x => x.id === filter);
-  const all = landing && query.trim() ? lessons : learning ? group.items : interview
-    ? [...personal, ...lessons, sheet]
+  const all = landing && query.trim() ? [...serverArticles, ...catalog] : learning ? group.items : interview
+    ? [...personal, ...serverArticles, ...catalog]
     : notes
     ? remote.concat(personal)
     : [];
-  const current = id == null ? null : all.find((item) => item.id === id);
+  const current = id == null || (serverIdentity(id) && !pages.detail)
+    ? null : all.find((item) => item.id === id);
   const reading = !notes && current?.id;
   useEffect(() => {
     if (!key || !reading) return;
@@ -148,7 +173,7 @@ function Dashboard({auth, openLogin}) {
   }, [reading, key, data]);
   const matches = (x, f) =>
     f === "all" || (f === "saved" ? data.saved.includes(x.id) : x.part === f);
-  const searchTerm = query.trim().toLowerCase().replace(/oauth(?=2)/g, "oauth ");
+  const searchTerm = notes ? query.trim().toLowerCase() : query.trim().toLowerCase().replace(/oauth(?=2)/g, "oauth ");
   const results = all.filter(
     (x) =>
       (learning || matches(x, filter)) &&
@@ -158,6 +183,7 @@ function Dashboard({auth, openLogin}) {
         x.text,
         x.sourceTitle,
         x.searchText,
+        x.summary,
         partOf(x).name,
         ...(x.tags || []),
         ...(previews[x.id] || []),
@@ -172,6 +198,8 @@ function Dashboard({auth, openLogin}) {
     results.sort((a, b) => (a.review?.index ?? -1) - (b.review?.index ?? -1));
   }
   const pagination = paginate(results, page);
+  useVisibleParts(pages.loadVisible, interview && id == null
+    ? pagination.items.filter(item => item.pageId).map(item => item.part) : []);
   function levelLabel(item) {
     if (!item.stage) return null;
     const label = reviewPart
@@ -225,25 +253,8 @@ function Dashboard({auth, openLogin}) {
     if (!auth.user && !tabById(tab).public) return promptLogin(tab);
     change({...home, grid, tab, filter, id});
   }
-  async function read(item, target = tab) {
+  function read(item, target = tab) {
     if (learning) return navigate("interview", "all", item.id);
-    if (item.memoId != null) {
-      show("pending");
-      try {
-        const row = await requestMemo(auth.authFetch, "GET", item.memoId);
-        if (!isCurrent()) return;
-        toNote(row, noteFolders, data.memoLinks);
-        memos.refreshRow(row);
-      } catch (err) {
-        if (isCurrent()) {
-          window.alert(err.message);
-          memos.reload();
-        }
-        return;
-      } finally {
-        if (isCurrent()) show(null);
-      }
-    }
     if (target === tab) {
       const index = results.indexOf(item);
       change({id: item.id, quiz: false, page: index < 0 ? page : pageForIndex(index)});
@@ -278,6 +289,15 @@ function Dashboard({auth, openLogin}) {
       if (!isCurrent()) return;
       show(null);
       if (current?.kind === "notes") change({id: note.id}, {push: false});
+      else if (notes && page !== 1) change({page: 1}, {push: false});
+      return;
+    }
+    if (item.destination === "server") {
+      const created = await pages.create(item);
+      if (isCurrent()) {
+        show(null);
+        navigate("interview", created.part, created.id);
+      }
       return;
     }
     if (!update({items: [item, ...data.items.filter((x) => x.id !== item.id)]}))
@@ -354,18 +374,20 @@ function Dashboard({auth, openLogin}) {
       >
         <p.icon />
         {p.id === "all" && notes ? "전체 메모" : p.name}
-        <small>{all.filter((x) => matches(x, p.id)).length}</small>
+        {!memoId &&
+          <small>{all.filter((x) => matches(x, p.id)).length}</small>}
       </Category>
     );
   }
   function card(x) {
     const p = partOf(x);
-    const [heading, summary] = (!interview && previews[x.id]) || [
+    const [heading, summary] = (!x.server && !interview && previews[x.id]) || [
       x.title,
       x.text.replace(/^1단계.*?\) /, ""),
     ];
-    const Story = interview && x.pageId ? PageLink : "button";
-    const props = interview && x.pageId ? {path: viewPath({tab, id: x.id}), open: () => read(x)} : {onClick: () => read(x)};
+    const hasPath = (interview && x.pageId) || (notes && x.memoId);
+    const Story = hasPath ? PageLink : "button";
+    const props = hasPath ? {path: viewPath({tab, id: x.id}), open: () => read(x)} : {onClick: () => read(x)};
     return (
       <div key={x.id} className={"entry tone" + p.color}>
         <Story className="story" {...props}>
@@ -381,16 +403,18 @@ function Dashboard({auth, openLogin}) {
               <small className="done">✓ 학습 완료</small>
             )}
             {x.stage && ratings[x.id] && <small className="level">{ratings[x.id].label}</small>}
+            {x.server && !x.published && <small>비공개</small>}
             <strong>
               {heading}
             </strong>
             <span className="desc">
-              {interview ? x.highlights?.[0] || x.tags?.join("  ·  ") || summary : summary}
+              {x.server ? x.summary || x.tags.join("  ·  ") :
+                interview ? x.highlights?.[0] || x.tags?.join("  ·  ") || summary : summary}
             </span>
             {!interview && (
               <small className="meta">
                 {x.date ? (
-                  new Date(x.date).toLocaleDateString("ko-KR")
+                  x.server || x.memoId != null ? formatServerDate(x.date) : new Date(x.date).toLocaleDateString("ko-KR")
                 ) : (
                   <>
                     <ClockIcon />
@@ -410,7 +434,7 @@ function Dashboard({auth, openLogin}) {
   }
   const original =
     current &&
-    [...data.items, ...lessons, sheet].find(
+    [...data.items, ...library].find(
       (x) => x.id === current.sourceId
     );
   const linked =
@@ -422,7 +446,7 @@ function Dashboard({auth, openLogin}) {
         <div className="shell">
           <button
             className="mobile"
-            hidden={landing || learning || account}
+            hidden={landing || learning || account || tab === "code"}
             aria-label="파트 목록"
             onClick={() => toggle(true)}
           >
@@ -433,7 +457,7 @@ function Dashboard({auth, openLogin}) {
             Jungs Tech
           </PageLink>
           <Navigation {...{tab, auth, navigate}} />
-          {!landing && !account && (
+          {!landing && !account && tab !== "code" && (
             <label className="search">
               <MagnifyingGlassIcon />
               <input
@@ -471,11 +495,15 @@ function Dashboard({auth, openLogin}) {
           />
         )}
         {landing ? (
-          <Home {...{query, change, navigate}} articles={results} recent={recent[0]} />
+          <Home {...{query, change, navigate, pages}} posts={catalog.filter(item => item.stage)} articles={results} recent={recent[0]} />
+        ) : tab === "code" && auth.user ? (
+          <Suspense fallback={<p role="status">코드 노트를 불러오는 중…</p>}>
+            <CodeNotes session={codeSession} memberId={auth.user} />
+          </Suspense>
         ) : account ? (
           <Account auth={auth} navigate={navigate} />
         ) : tab === "glossary" ? (
-          <Glossary {...{id, list, query, filter, page, change, navigate, drawer, toggle}} />
+          <Glossary edit={show} {...{id, list, query, filter, page, change, navigate, drawer, toggle, pages}} />
         ) : tab === "jobs" || tab === "resume" ? (
           <Suspense fallback={<p role="status">불러오는 중…</p>}>
             <Career
@@ -531,13 +559,17 @@ function Dashboard({auth, openLogin}) {
                     </p>
                   )
                 ))}
-              {current ? (
+              {interview && <PageStatus pages={pages} fallback={!!current && !current.server} />}
+              {(interview || memoId) && id != null && !current ? (
+                <button className="link" onClick={list}>목록으로</button>
+              ) : current ? (
                 <Reader key={current.id} list={list} bookmark={bookmark(current)} {...theme}>
                   <span className={"label tone" + partOf(current).color}>
                     {partOf(current).name}
                   </span>
                   {levelLabel(current)}
                   <h1>{current.title}</h1>
+                  {current.server && !current.published && <small>비공개 · 관리자만 볼 수 있습니다.</small>}
                   <div className="actions">
                     {current.kind !== "notes" && (
                       <button
@@ -561,6 +593,9 @@ function Dashboard({auth, openLogin}) {
                     )}
                     {current.pageId && (
                       <CopyLink title={current.title} path={viewPath({tab: "interview", id: current.id})} />
+                    )}
+                    {pages.update && current.server && (
+                      <button onClick={() => show(current)}>수정</button>
                     )}
                     {canEdit(current.kind) && (
                       <>
@@ -593,7 +628,9 @@ function Dashboard({auth, openLogin}) {
                   {current.stage && current.review.index === 0 && !view.quiz && (
                     <p className="study-before">{partOf(current).before}</p>
                   )}
-                  {current.kind ? (
+                  {current.server && !current.outline ? (
+                    <ServerBody content={current.content} />
+                  ) : current.kind ? (
                     <p className="plain">{current.text}</p>
                   ) : (
                     <LessonBody lesson={current} quiz={view.quiz} />
@@ -642,7 +679,10 @@ function Dashboard({auth, openLogin}) {
                       <span>{notes ? "MY NOTES" : "INTERVIEW GUIDE"}</span>
                       <h1>{notes ? "내 메모" : "백엔드 기술면접 백과"}</h1>
                       <p>{notes ? "공부하며 떠오른 생각을 가볍게 적어보세요."
-                        : `총 ${lessons.length}개 주제 중 ${data.done.length}개 학습 완료`}</p>
+                        : `총 ${lessons.length}개 주제 중 ${lessons.filter(item => data.done.includes(item.id)).length}개 학습 완료`}</p>
+                      {auth.user && interview && filter === "all" && (
+                        <small>현재 페이지의 글을 서버에서 불러옵니다. 파트를 선택하면 해당 파트 전체를 검색할 수 있습니다.</small>
+                      )}
                     </div>
                     <img src={process.env.PUBLIC_URL + "/pipeline.svg"} alt="" />
                   </div>}
@@ -767,9 +807,16 @@ function Dashboard({auth, openLogin}) {
           </form>
         </Dialog>
       )}
+      {modal?.server && pages.update && (
+        <ServerEditor item={modal} close={() => show(null)} save={async fields => {
+          await pages.update(modal, fields);
+          if (isCurrent()) show(null);
+        }} />
+      )}
       {canEdit(modal?.kind) && (
         <Editor
           item={modal}
+          categoryIds={categoryIds}
           parts={modal.kind === "notes" ? noteFolders : folders}
           save={save}
           close={() => show(null)}

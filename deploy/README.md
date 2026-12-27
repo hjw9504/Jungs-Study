@@ -13,7 +13,9 @@
 
 ### 탭 주소 직접 접속
 
-[study.conf](study.conf)는 `/login`과 등록된 탭 경로를 앱으로 연결합니다. 내 학습 탭과 공개 상세 페이지를 직접 열 수 있도록 `/learning`, `/account`, `/cs/10001`, `/glossary/jvm/20001` 등의 경로에 대한 규칙도 적용하세요. 파트 주소도 앱으로 연결합니다. `/spring`과 `/glossary/jvm`을 새로고침하면 해당 파트가 열리고, 비로그인 상태에서 `/memo/part/auth`를 열면 로그인 화면으로 이동합니다. 숫자 ID의 존재 여부는 프론트엔드가 판단하므로 없는 번호도 서버에서는 HTTP 200을 반환할 수 있습니다. 기존 `location /`의 `try_files ... /index.html` 폴백을 이 파일의 `location /`으로 교체하고 기존 `@study_unknown` 리다이렉트를 제거하세요. 같은 블록을 두 번 정의하지 마세요. 앱의 웹 루트와 기존 API, 정적 파일, OAuth 경로 설정은 유지합니다.
+코드 노트 배포 시 `/monaco-notices.txt`, `/code-licenses.txt`와 빌드가 생성한 `*.LICENSE.txt`를 함께 게시하세요. 두 고지 파일은 로그인 없이 읽을 수 있어야 합니다. 편집기와 실행기의 JavaScript 청크에는 기존 회원 인증을 적용합니다.
+
+[study.conf](study.conf)는 `/login`과 등록된 탭 경로를 앱으로 연결합니다. 회원용 코드 노트(`/code`, `/code/unique` 등), 내 학습 탭과 공개 상세 페이지를 직접 열 수 있도록 `/learning`, `/account`, `/cs/14`, `/glossary/jvm/136` 등의 경로에 대한 규칙도 적용하세요. 파트 주소도 앱으로 연결합니다. `/spring`과 `/glossary/jvm`을 새로고침하면 해당 파트가 열리고, 비로그인 상태에서 `/memo/part/auth`를 열면 로그인 화면으로 이동합니다. 숫자 ID의 존재 여부는 프론트엔드가 판단하므로 없는 번호도 서버에서는 HTTP 200을 반환할 수 있습니다. 기존 `location /`의 `try_files ... /index.html` 폴백을 이 파일의 `location /`으로 교체하고 기존 `@study_unknown` 리다이렉트를 제거하세요. 같은 블록을 두 번 정의하지 마세요. 앱의 웹 루트와 기존 API, 정적 파일, OAuth 경로 설정은 유지합니다.
 
 `/mypage`와 `/profile/unknown`은 로그인 상태에 관계없이 서버에서 HTTP 404를 반환합니다. 앱은 세션 확인 후 비로그인 방문자를 `/login`으로 이동시키고 로그인 회원에게는 원래 주소에서 404 페이지를 표시합니다. Nginx는 `error_page 404 /index.html`로 앱을 내부 호출합니다. 중첩 경로에서도 정적 파일을 불러올 수 있도록 `PUBLIC_URL=/`로 빌드하세요. `/profile/`은 `/profile`로 이동합니다. 설정 적용 후 `curl -I https://jungs-auth.dev/mypage`로 404 응답과 리다이렉트가 없음을 확인하세요.
 

@@ -93,7 +93,7 @@ export default function useStudyHistory(show, toggle, isAdmin) {
 
   function list() {
     const previous = entries.current[index.current - 1]?.view;
-    if (previous?.tab === "home" || previous?.tab === "learning" || (previous?.tab === "glossary" && view.tab !== "glossary") || (previous?.tab === view.tab && previous.id == null)) {
+    if (previous?.tab === "home" || previous?.tab === "learning" || previous?.tab === "code" || (previous?.tab === "glossary" && view.tab !== "glossary") || (previous?.tab === view.tab && previous.id == null)) {
       window.history.back();
     } else {
       pendingScroll.current = 0;

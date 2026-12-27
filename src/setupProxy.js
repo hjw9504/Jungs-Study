@@ -2,7 +2,7 @@ const { createProxyMiddleware } = require("http-proxy-middleware");
 const tabs = require("./app/tabs.json");
 const routes = new Set(["/", "/login", ...tabs.map(tab => tab.path)]);
 
-const isRoute = path => routes.has(path) || /^\/(interview|glossary)\/[1-9]\d*$/.test(path) ||
+const isRoute = path => routes.has(path) || /^\/code\/[a-z0-9-]+$/.test(path) || /^\/(interview|glossary|memo)\/[1-9]\d*$/.test(path) ||
   /^\/(?:glossary\/)?(?:start|algo|cs|jvm|net|db|spring|test|auth|cache|msg|k8s|obs|ops|msa|arch|ai|practice|matrix)(?:\/[1-9]\d*)?$/.test(path) ||
   /^\/part\/[a-z0-9-]+(?:\/[1-9]\d*)?$/.test(path) ||
   /^\/(interview|glossary|memo)\/part\/[a-z0-9-]+$/.test(path);
