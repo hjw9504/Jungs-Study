@@ -7,7 +7,8 @@
     "dev": "npm start",
     "build": "node scripts/react.cjs build",
     "test": "node scripts/react.cjs test --watchAll=false --runInBand",
-    "deploy": "bash deploy/deploy.sh"
+    "deploy": "bash deploy/deploy.sh",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "5.2.5",
@@ -31,5 +32,12 @@
     "monaco-editor": {
       "dompurify": "3.5.2"
     }
+  },
+  "devDependencies": {
+    "@types/jest": "27.5.2",
+    "@types/node": "18.19.70",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "typescript": "4.9.5"
   }
 }
