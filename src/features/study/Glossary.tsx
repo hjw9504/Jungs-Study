@@ -41,8 +41,8 @@ function serverTerm(local: Entry, row?: Pages["detail"]): Entry {
   const {english, short, aliases} = row.content;
   const entry = {
     ...local, name: row.title, server: row,
-    english: typeof english === "string" ? english : local.english,
-    short: typeof short === "string" ? short : local.short,
+    english: typeof english === "string" ? english : local.english || row.tags[0] || "",
+    short: typeof short === "string" ? short : local.short || row.tags[1] || "",
     aliases: typeof aliases === "string" ? normalize(aliases) : local.aliases,
     description: normalize([row.summary, ...row.tags, row.text].join(" ")),
   };
@@ -67,7 +67,8 @@ export default function Glossary({edit, id, list, query, filter, page, change, n
 }) {
   const local = termEntries().find(entry => entry.pageId === id);
   const detail = local && serverTerm(local, pages.detail);
-  const matches = searchTerms(query, pages.knownTerms());
+  const lessonsById = pages.knownPages();
+  const matches = searchTerms(query, pages.knownTerms()).filter(({entry}) => pages.available(entry.pageId, entry.lesson.part));
   const results = matches.filter(({entry}) => filter === "all" || entry.lesson.part === filter);
   const pagination = paginate(results, page);
   useVisiblePages(pages.loadVisible, detail ? [] : pagination.items.map(({entry}) => entry.pageId));
@@ -123,7 +124,7 @@ export default function Glossary({edit, id, list, query, filter, page, change, n
             </div>
           </>
         )}
-        {(detail ? [{entry: detail}] : pagination.items).map(({entry}) => (
+        {(detail ? [{entry: detail}] : pagination.items).filter(({entry}) => entry.name).map(({entry}) => (
           <article key={entry.pageId}>
             {detail ? (
               <h1>{entry.name}{entry.short && " (" + entry.short + ")"}</h1>
@@ -138,11 +139,11 @@ export default function Glossary({edit, id, list, query, filter, page, change, n
             <p lang="en">{entry.english}</p>
             {renderBody(entry)}
             <button onClick={() => navigate("interview", "all", entry.lessonId)}>
-              {entry.lesson.title}<ArrowRightIcon />
+              {lessonsById.get(entry.lessonId)?.title || entry.lesson.title || "관련 글 보기"}<ArrowRightIcon />
             </button>
           </article>
         ))}
-        {!detail && !results.length && <p className="empty">일치하는 용어가 없습니다. 다른 검색어나 분류를 선택하세요.</p>}
+        {!detail && !results.length && !pages.loading && !pages.error && <p className="empty">일치하는 용어가 없습니다. 다른 검색어나 분류를 선택하세요.</p>}
         {!detail && <Pagination pagination={pagination} change={change} />}
       </main>
     </>

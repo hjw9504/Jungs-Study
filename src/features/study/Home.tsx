@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {
   ArrowRightIcon,
   MagnifyingGlassIcon,
@@ -8,6 +8,7 @@ import {viewPath} from "../../app/routes";
 import {parts} from "./library";
 import {searchTerms} from "./Glossary";
 import {dayNumber} from "./LearningHome";
+import {PageStatus} from "./ServerPage";
 import {PageLink} from "./PageLink";
 import "../../styles/home.css";
 
@@ -52,10 +53,26 @@ export default function Home({
         ),
       ];
   const today = posts[dayNumber() % posts.length];
-  const visible = [...featured, ...feed.slice(0, limit), today];
+  const questionSection = useRef<HTMLElement>(null);
+  const questionId = today?.server && !today.question && !today.walkthrough ? today.pageId : undefined;
+  const {loadQuestion} = pages;
+  // A summary has no answer. Fetch just this lesson when the question comes into view.
+  useEffect(() => {
+    const section = questionSection.current;
+    if (!section || !questionId || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        void loadQuestion(questionId);
+      }
+    });
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [questionId, loadQuestion, query]);
+  const visible = [...featured, ...feed.slice(0, limit), ...(today ? [today] : [])];
   useVisiblePages(
     pages.loadVisible,
-    query.trim() ? [] : visible.map((post) => post.pageId)
+    query.trim() ? [] : [...visible.map((post) => post.pageId), recent?.pageId]
   );
   const searching = Boolean(query.trim());
   const terms = searching
@@ -135,11 +152,12 @@ export default function Home({
         </div>
         <img src={process.env.PUBLIC_URL + "/pipeline.svg"} alt="" />
       </section>
+      <PageStatus pages={pages} />
       {searching ? (
         <>
           {matches("기술면접 백과", "interview", articles)}
           {matches("개발 용어", "glossary", terms)}
-          {!articles.length && !terms.length && (
+          {!articles.length && !terms.length && !pages.loading && !pages.error && (
             <p className="empty" role="status">
               검색 결과가 없습니다. 다른 키워드로 검색해 보세요.
             </p>
@@ -152,7 +170,7 @@ export default function Home({
               recent,
               <>
                 <strong>이어서 공부하기</strong>
-                <span>{recent.title}</span>
+                <span>{recent.title || "최근 본 글"}</span>
               </>,
               "home-resume"
             )}
@@ -168,10 +186,11 @@ export default function Home({
                         ? "JAVA　/　JVM"
                         : "REDIS　/　DISTRIBUTED SYSTEMS"}
                     </small>
-                    <strong>{item.title}</strong>
+                    <strong>{item.title || "불러오는 중…"}</strong>
                     <span>
                       {item.walkthrough?.scene ||
                         item.question ||
+                        item.summary ||
                         item.tags?.join(" · ")}
                     </span>
                   </span>,
@@ -228,10 +247,11 @@ export default function Home({
                           Math.ceil(item.text.length / 500) +
                           "분 읽기"}
                     </small>
-                    <strong>{item.title}</strong>
+                    <strong>{item.title || "불러오는 중…"}</strong>
                     <span>
                       {item.walkthrough?.scene ||
                         item.question ||
+                        item.summary ||
                         item.tags?.join(" · ")}
                     </span>
                   </span>
@@ -269,13 +289,13 @@ export default function Home({
               ))}
             </div>
           </section>
-          <section className="home-question">
+          {today && <section ref={questionSection} className="home-question">
             <h2>
               <LightBulbIcon aria-hidden="true" />
               오늘의 면접 질문
             </h2>
             <p>
-              {today.question || today.walkthrough?.question || today.title}
+              {today.question || today.walkthrough?.question || today.title || "오늘의 질문"}
             </p>
             {(today.answer || today.walkthrough) && (
               <details>
@@ -284,7 +304,7 @@ export default function Home({
               </details>
             )}
             {link(today, "관련 글 읽기", "home-article")}
-          </section>
+          </section>}
         </>
       )}
     </main>

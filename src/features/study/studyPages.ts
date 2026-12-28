@@ -1,10 +1,13 @@
-import {useCallback, useEffect, useMemo, useReducer} from "react";
+import {useCallback, useEffect, useMemo, useReducer, useState} from "react";
 import type {Auth} from "../auth/auth";
 import {apiFetch} from "../auth/apiFetch";
 import type {Lab, StudyView, StudyItem} from "./types";
 import {registerStudyRoutes, serverIdentity} from "../../app/routes";
-import {lessons, setLessons, sheet} from "./library";
+import {createPagedLists, listPath, readPage} from "./pagedLists";
+import {pageSize} from "./Pagination";
+import {parts, lessons, setLessons, sheet} from "./library";
 import {terms} from "./data/glossary";
+import {pageLinks} from "./data/pageLinks";
 
 // Stable API identifiers, independent of the order of the sidebar.
 export const categoryIds = new Map([
@@ -54,7 +57,7 @@ interface PageResponse {
   page_id?: number; pageId?: number;
   category_id?: number; categoryId?: number;
   isPublished?: boolean; is_published?: boolean;
-  title: string; content: PageContent;
+  title: string; content?: PageContent;
   tags?: unknown; summary?: unknown; created_at?: string; createdAt?: string;
 }
 
@@ -68,27 +71,28 @@ export interface PageContent {
 export type ServerItem = NonNullable<ReturnType<typeof normalize>>;
 export type PageEdit = {title: string; content: unknown; summary?: unknown; tags?: unknown};
 
-function normalize(row: PageResponse, admin: boolean) {
+function normalize(row: PageResponse, admin: boolean, list = false) {
   const pageId = row?.page_id ?? row?.pageId;
   const categoryId = row?.category_id ?? row?.categoryId;
   const part = categoryId != null ? partIds.get(categoryId) : undefined;
   const published = row?.isPublished ?? row?.is_published;
   if (pageId == null || !Number.isSafeInteger(pageId) || pageId < 1 || !part || typeof row.title !== "string" ||
-      typeof published !== "boolean" || row.content == null) throw Error(invalid);
+      typeof published !== "boolean" || (!list && row.content == null)) throw Error(invalid);
   if (!published && !admin) return null;
   const original = byPage.get(pageId);
   const expectedPart = original?.part ?? glossaryIds.get(pageId);
   if (expectedPart && expectedPart !== part) throw Error("페이지의 공부 파트가 일치하지 않습니다.");
-  const content = row.content;
+  const hasContent = row.content != null;
+  const content = row.content ?? {};
   const source = sources.get(pageId);
   if (source && content.sourcePageId != null && content.sourcePageId !== source) throw Error(invalid);
-  const text = typeof content === "string" ? content :
+  const text = !hasContent ? "" : typeof content === "string" ? content :
     [content.text, content.definition, content.example, content.question, content.answer, content.sample,
       ...(Array.isArray(content.sections) ? content.sections : [])].filter(x => typeof x === "string").join(" ")
       || JSON.stringify(content);
   return {
     id: original?.id ?? "server:" + part + ":" + pageId,
-    pageId, part, title: row.title, published, server: true, content, text,
+    pageId, part, title: row.title, published, server: true, hasContent, content, text,
     originalTags: row.tags ?? null, originalSummary: row.summary ?? null,
     summary: typeof row.summary === "string" ? row.summary : "",
     tags: Array.isArray(row.tags) ? row.tags.filter(tag => typeof tag === "string") : [],
@@ -103,9 +107,11 @@ export function indexCatalog(rows: PageResponse[]) {
   const seen = new Set<number>();
   for (const row of rows) {
     if (!(row?.isPublished ?? row?.is_published)) continue;
-    const c = row.content;
+    const page = row.page_id ?? row.pageId;
+    const link = page != null ? pageLinks.get(page) : undefined;
+    const c: PageContent | undefined = row.content ?? (link && {...link});
     if (!c || !["INTERVIEW", "MATRIX", "GLOSSARY"].includes(c.pageType ?? "")) continue;
-    const item = normalize(row, false);
+    const item = normalize(row, false, true);
     if (!item || seen.has(item.pageId)) throw Error(invalid);
     seen.add(item.pageId);
     const {pageId, part, title, tags} = item;
@@ -114,12 +120,12 @@ export function indexCatalog(rows: PageResponse[]) {
     if (c.pageType === "GLOSSARY") {
       if (typeof c.lessonId !== "string") throw Error(invalid);
       glossary.push({pageId, sourcePageId, lessonId: c.lessonId, name: title,
-        english: String(c.english ?? ""), short: String(c.short ?? ""), aliases: String(c.aliases ?? "")});
+        english: String(c.english ?? tags[0] ?? ""), short: String(c.short ?? tags[1] ?? ""), aliases: String(c.aliases ?? "")});
     } else {
       if (typeof c.id !== "string" || topics.has(c.id)) throw Error(invalid);
       const examples = Array.isArray(c.examples) ? c.examples.filter(isLab) : [];
       topics.set(c.id, {id: c.id, pageId, sourcePageId, part, title, tags, text: "",
-        hasLabs: examples.length > 0, searchText: examples.map(lab => lab.code).join(" ")});
+        summary: item.summary, hasLabs: item.hasContent ? examples.length > 0 : !!link?.hasLabs, searchText: examples.map(lab => lab.code).join(" ")});
     }
   }
   setLessons(topics);
@@ -145,15 +151,47 @@ export function loadCatalog() {
   return pendingCatalog;
 }
 
+function batch(data: unknown, page: number, size: number, admin: boolean, category?: number) {
+  const {rows, last} = readPage(data, page, size);
+  const items = (rows as PageResponse[]).flatMap(row => {
+    const part = row?.category_id ?? row?.categoryId;
+    if (category && part !== category) throw Error(invalid);
+    if (part === 21) return []; // standalone guide
+    const item = normalize(row, admin, true);
+    return item ? [item] : [];
+  });
+  return {items, last, until: Date.now() + ttl};
+}
+
+let firstPage: ReturnType<typeof batch> | undefined;
+
+// Only route IDs and the reading order are known before the server returns each summary.
+function courseRoutes() {
+  const categories = new Map<string, number | undefined>([["matrix", 19]]);
+  for (const part of parts) {
+    for (const {id} of part.order) categories.set(id, categoryIds.get(part.id));
+  }
+  return [...pageLinks].map(([pageId, link]) => ({
+    pageId, categoryId: categories.get(link.id ?? link.lessonId ?? ""), title: "", isPublished: true,
+  }));
+}
+
 async function fetchCatalog() {
-  const rows: PageResponse[] = await request(undefined, "");
-  if (!Array.isArray(rows)) throw Error(invalid);
+  const rows = await request(undefined, listPath());
+  if (!Array.isArray(rows)) {
+    readPage(rows, 0, pageSize);
+    indexCatalog(courseRoutes());
+    firstPage = batch(rows, 0, pageSize, false);
+    publicCategories.clear();
+    return;
+  }
+  firstPage = undefined;
   indexCatalog(rows);
   const categories = new Map<string, ServerItem[]>();
   for (const row of rows) {
     const category = row?.category_id ?? row?.categoryId;
     if (!category || !partIds.has(category)) continue;
-    const item = normalize(row, false);
+    const item = normalize(row, false, true);
     if (!item) continue;
     const key = "?categoryId=" + category;
     const group = categories.get(key) ?? [];
@@ -173,6 +211,8 @@ function trimCache<T>(entries: Map<string, T>) {
 
 // One cache per dashboard and role. No private response goes to localStorage.
 export function createStudyPages(authFetch: PageFetch | undefined, admin: boolean, ready = !!sheet) {
+  const lists = ready && firstPage ? createPagedLists(!admin ? firstPage : undefined,
+    async (path, page, size, category) => batch(await request(authFetch, path), page, size, admin, category)) : null;
   const cache = new Map<string, {value: ServerItem | ServerItem[] | null; until: number}>();
   if (ready && !admin && Date.now() < publicUntil) {
     publicCategories.forEach((rows, key) => cache.set(key, {value: rows, until: publicUntil}));
@@ -196,7 +236,7 @@ export function createStudyPages(authFetch: PageFetch | undefined, admin: boolea
     if (!category) return load(key);
     return category.then(() => {
       const rows = get(categoryKey);
-      if (!Array.isArray(rows) || !rows.some(row => row.pageId === pageId)) return load(key);
+      if (!Array.isArray(rows) || !rows.some(row => row.pageId === pageId && row.hasContent)) return load(key);
     });
   }
   function load(key: string) {
@@ -207,7 +247,7 @@ export function createStudyPages(authFetch: PageFetch | undefined, admin: boolea
       if (pending.get(key) !== task) return;
       if (key.startsWith("?")) {
         if (!Array.isArray(result)) throw Error(invalid);
-        const rows = result.map(row => normalize(row, admin)).filter((row): row is ServerItem => row !== null);
+        const rows = result.map(row => normalize(row, admin, true)).filter((row): row is ServerItem => row !== null);
         if (rows.some(row => key !== "?categoryId=" + categoryIds.get(row.part))) throw Error(invalid);
         put(key, rows);
       } else {
@@ -250,6 +290,9 @@ export function createStudyPages(authFetch: PageFetch | undefined, admin: boolea
   function cacheSaved(row: ServerItem) {
     const key = "?categoryId=" + categoryIds.get(row.part);
     const detailKey = "/" + row.pageId;
+    publicUntil = 0;
+    if (firstPage) firstPage.until = 0;
+    lists?.clear();
     // Reads started before the write must not overwrite the saved version.
     pending.delete(key);
     pending.delete(detailKey);
@@ -271,19 +314,26 @@ export function createStudyPages(authFetch: PageFetch | undefined, admin: boolea
   function knownPages(glossary: true): Map<number, ServerItem>;
   function knownPages(glossary = false) {
     const items = new Map<string | number, ServerItem>();
+    if (lists) {
+      for (const row of lists.snapshot().rows.values()) {
+        if (glossaryIds.has(row.pageId) === glossary) items.set(glossary ? row.pageId : row.id, row);
+      }
+    }
     for (const key of cache.keys()) {
       const value = get(key);
       if (!value) continue;
       for (const row of Array.isArray(value) ? value : [value]) {
-        if (glossaryIds.has(row.pageId) === glossary) items.set(glossary ? row.pageId : row.id, row);
+        if (glossaryIds.has(row.pageId) !== glossary) continue;
+        const id = glossary ? row.pageId : row.id;
+        if (row.hasContent || !items.get(id)?.hasContent) items.set(id, row);
       }
     }
     return items;
   }
-  return {get, load, loadDetail, errors, create, update, knownPages};
+  return {lists, get, load, loadDetail, errors, create, update, knownPages};
 }
 
-export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, filter, id}: Pick<StudyView, "tab" | "filter" | "id">) {
+export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, filter, id, query, course, page}: Pick<StudyView, "tab" | "filter" | "id" | "query" | "course" | "page">) {
   const {authFetch, isAdmin} = auth;
   const ready = !!sheet;
   const store = useMemo(() => createStudyPages(authFetch, isAdmin, ready), [authFetch, isAdmin, ready]);
@@ -295,10 +345,12 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
   const category = part ? categoryIds.get(part) : undefined;
   const categoryKey = category && "?categoryId=" + category;
   const rows = categoryKey ? store.get(categoryKey) : undefined;
-  const cached = Array.isArray(rows) ? rows.find(row => row.pageId === pageId) : undefined;
+  const cached = Array.isArray(rows) ? rows.find(row => row.pageId === pageId && row.hasContent) : undefined;
   const key = pageId ? "/" + pageId :
-    (tab === "interview" || tab === "glossary") && id == null && category ? categoryKey : null;
-  const value = key ? cached ?? store.get(key) : undefined;
+    !store.lists && (tab === "interview" || tab === "glossary") && id == null && category ? categoryKey : null;
+  // A cached null is an explicit 404, not a cache miss.
+  const entry = key ? store.get(key) : undefined;
+  const value = entry === undefined ? cached : entry;
   const needed = ready && !!key && value === undefined;
   useEffect(() => {
     if (!needed || !key) return;
@@ -307,7 +359,46 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
     task.then(() => { if (active) redraw(); });
     return () => { active = false; };
   }, [store, key, needed, categoryKey, pageId]);
-  const loadVisible = useCallback(async (ids: number[]) => {
+  const [retryCount, retryLists] = useReducer(x => x + 1, 0);
+  const [status, setStatus] = useState<{loading: boolean; error?: string}>({loading: false});
+  const searching = id == null && (query.trim() !== "" || course === "mock") &&
+    ["home", "interview", "glossary", "learning"].includes(tab);
+
+  useEffect(() => {
+    const lists = store.lists;
+    if (!lists) return;
+    if (!searching) {
+      setStatus({loading: false});
+      return;
+    }
+    let active = true;
+    setStatus({loading: true});
+    const timer = setTimeout(() => {
+      lists.ensure(category, undefined, () => active).then(
+        () => { if (active) setStatus({loading: false}); },
+        error => { if (active) setStatus({loading: false, error: error.message}); }
+      );
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [store, searching, category, tab, query, course, page, filter, retryCount]);
+  const loadVisible = useCallback(async (ids: number[], active: () => boolean) => {
+    const lists = store.lists;
+    if (lists) {
+      const groups = new Map<number, number[]>();
+      for (const id of ids) {
+        const part = byPage.get(id)?.part ?? glossaryIds.get(id);
+        const category = part && categoryIds.get(part);
+        if (category) groups.set(category, [...(groups.get(category) ?? []), id]);
+      }
+      setStatus({loading: true});
+      try {
+        await Promise.all([...groups].map(([category, ids]) => lists.ensure(category, ids, active)));
+        if (active()) setStatus({loading: false});
+      } catch (error) {
+        if (active()) setStatus({loading: false, error: (error as Error).message});
+      }
+      return;
+    }
     const keys = new Set<string>();
     for (const id of ids) {
       const part = byPage.get(id)?.part ?? glossaryIds.get(id);
@@ -319,29 +410,43 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
     await Promise.all([...keys].map(store.load));
     redraw();
   }, [store]);
+  const loadQuestion = useCallback(async (pageId: number) => {
+    const key = "/" + pageId;
+    if (store.get(key) === undefined) await store.load(key);
+    redraw();
+  }, [store]);
   const detail = pageId && value && !Array.isArray(value) ? value : null;
+  const snapshot = store.lists?.snapshot();
   const mismatch = detail && ((category && detail.part !== part) || (tab === "interview" && detail.id !== id));
   const error = mismatch ? "페이지의 공부 파트가 일치하지 않습니다." :
     needed ? store.errors.get(key) : pageId && value === null ? "학습 글을 찾을 수 없습니다." : null;
   return {
-    loadVisible: !key ? loadVisible : null,
+    available: (pageId: number, part: string) => {
+      if (!snapshot || snapshot.rows.has(pageId)) return true;
+      return !snapshot.complete.has(undefined) && !snapshot.complete.has(categoryIds.get(part));
+    },
+    loadVisible: useMemo(() => !key && !(store.lists && searching)
+      ? {load: loadVisible, delay: store.lists ? 0 : 200, retryCount}
+      : null, [key, store, searching, loadVisible, retryCount]),
+    loadQuestion,
     knownPages: store.knownPages,
     knownTerms: () => store.knownPages(true),
     detail: mismatch ? null : detail,
-    loading: needed && !error, error,
-    retry() { if (!key) return; store.load(key).then(redraw); redraw(); },
+    loading: key ? needed && !error : status.loading, error: key ? error : status.error,
+    retry() { if (!key) return retryLists(); store.load(key).then(redraw); redraw(); },
     create: store.create,
     update: isAdmin ? store.update : null,
   };
 }
 
 // Load only the categories represented on the visible page.
-export function useVisiblePages(loadVisible: ((ids: number[]) => Promise<void>) | null, pages: (number | undefined)[]) {
+export function useVisiblePages(loadVisible: ReturnType<typeof useStudyPages>["loadVisible"], pages: (number | undefined)[]) {
   const ids = [...new Set(pages.filter(Boolean))].sort().join(",");
   useEffect(() => {
     if (!loadVisible || !ids) return;
-    const timer = setTimeout(() => loadVisible(ids.split(",").map(Number)), 200);
-    return () => clearTimeout(timer);
+    let active = true;
+    const timer = setTimeout(() => loadVisible.load(ids.split(",").map(Number), () => active), loadVisible.delay);
+    return () => { active = false; clearTimeout(timer); };
   }, [loadVisible, ids]);
 }
 

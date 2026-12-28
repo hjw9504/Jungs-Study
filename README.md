@@ -31,7 +31,13 @@ STUDY_API_TARGET=http://localhost:8080
 
 프론트엔드 · 풀스택 파트는 `/frontend`, 관련 용어는 `/glossary/frontend`에서 엽니다. 메모 앱을 예제로 HTML·CSS·JavaScript부터 React, Spring API 연동, DB 저장, 테스트와 배포까지 학습합니다.
 
-첫 학습 화면에서 `GET /api/study-page`로 공개 목록과 본문을 받아 검색과 공유 주소에 사용할 색인을 메모리에 구성합니다. 공개 요청에는 쿠키와 토큰을 보내지 않습니다. 캐시가 만료되면 파트별 목록이나 개별 페이지를 다시 조회합니다. 등록과 수정에는 관리자 권한이 필요합니다. 새 글을 정규 과정에 넣을 때는 `curriculum.ts`와 `review.ts`에서 과정과 순서를 지정합니다.
+첫 학습 화면에서 `GET /api/study-page?page=0&size=8`로 공개 목록을 조회합니다. 페이징 응답이면 현재 화면에 필요한 글과 용어를 `?categoryId=20&page=0&size=8` 형식으로 요청합니다. API는 글과 용어를 최신순으로 섞어 반환하므로 화면의 학습 순서에 맞는 항목이 모일 때까지 다음 서버 페이지를 읽습니다. 화면은 1페이지부터 시작하며 최대 8개씩 표시합니다. 이미 받은 페이지와 진행 중인 동일 요청을 재사용합니다. 기존 배열 응답도 지원합니다.
+
+검색어를 입력하면 250ms 후 선택한 분류의 요약을 100건씩 받아 검색합니다. 통합 검색과 전체 목록 검색은 전체 분류를 대상으로 합니다. 모의 면접 필터도 제목을 확인하기 위해 해당 범위의 요약을 가져옵니다.
+
+ 목록에는 제목, 요약, 태그 등을 표시하고 글이나 용어를 열 때 `GET /api/study-page/{pageId}`로 본문을 가져옵니다. 홈의 오늘의 면접 질문은 화면에 들어올 때 한 건만 조회합니다. 목록과 상세 응답은 5분 동안 메모리에 보관합니다. 본문이 포함된 이전 목록 응답도 지원합니다. 공개 목록 요청에는 쿠키와 토큰을 보내지 않으며 등록과 수정은 관리자만 할 수 있습니다.
+
+`StudyPageSummary`에는 글 유형과 학습 ID가 없어 `src/features/study/data/pageLinks.ts`에서 기존 페이지 번호, 공유 주소, 학습 기록, 용어 연결과 실습 여부를 관리합니다. 제목과 본문은 저장하지 않습니다. 정규 과정에 새 글이나 용어를 추가하면 연결 정보를 갱신하세요. 과정과 순서는 `curriculum.ts`와 `review.ts`에서 지정합니다. 용어 목록은 태그의 첫 두 값에서 영문명과 약어를 읽습니다. 본문과 별칭은 상세 조회 후 캐시에 있는 동안 검색에 포함됩니다.
 
 DOM 구조와 노드 탐색은 `/frontend/274`에서 실습할 수 있습니다. 관련 용어 `/glossary/frontend/285`에서도 실습으로 이동할 수 있습니다.
 
@@ -48,6 +54,6 @@ V5 원문은 297번 페이지입니다. 스크립트가 포함되어 있어 검�
 | `node --test deploy/study-access.test.mjs` | 회원 전용 파일 접근 제어 테스트 |
 | `PUBLIC_URL=/ npm run build` | 운영용 정적 파일 생성 |
 
-공개 목록의 `result_data` 배열을 프로젝트 밖의 JSON 파일에 저장하면 `STUDY_CATALOG_FILE=/path/to/public-rows.json npm test`로 전체 글의 렌더링, 실습, 확인 문제와 용어 연결도 검증합니다.
+상세 응답을 모은 배열(또는 본문이 포함된 이전 공개 목록의 `result_data`)을 프로젝트 밖의 JSON 파일에 저장하면 `STUDY_CATALOG_FILE=/path/to/public-rows.json npm test`로 전체 글의 렌더링, 실습, 확인 문제와 용어 연결도 검증합니다. 실제 요약 목록으로 검증하려면 새 목록 API의 `result_data` 배열 경로를 `STUDY_SUMMARY_FILE`에 지정합니다.
 
 운영 반영 전 [배포 가이드](deploy/README.md)에서 Nginx 접근 제어와 OAuth 설정을 확인하세요. [편집기](public/monaco-notices.txt)와 [실행기](public/code-licenses.txt) 라이선스 고지도 함께 배포합니다.

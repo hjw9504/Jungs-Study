@@ -165,13 +165,13 @@ function Dashboard({auth, openLogin}: StudyProps) {
   const remote = memoRows.map((row) =>
     toNote(row, noteFolders, data.memoLinks)
   );
-  const pages = useStudyPages(auth, {tab, filter, id});
+  const pages = useStudyPages(auth, {tab, filter, id, query, course, page});
   const updatePage = pages.update;
   const personal = data.items.filter(
     (x) => x.kind === (interview ? "blog" : tab)
   );
   const replacements = pages.knownPages();
-  const catalog = (sheet ? [...lessons, sheet] : lessons).map((item) => {
+  const catalog = (sheet ? [...lessons, sheet] : lessons).filter(item => pages.available(item.pageId, item.part)).map((item) => {
     const replacement = replacements.get(item.id);
     if (!replacement) return item;
     replacements.delete(item.id);
@@ -498,6 +498,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
     );
   }
   function card(x: StudyItem) {
+    if (!x.title && x.pageId) return null;
     const p = partOf(x);
     const [heading, summary] = [
       x.title,
@@ -722,7 +723,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
                     </p>
                   )
                 ))}
-              {interview && (
+              {(interview || learning) && (
                 <PageStatus pages={pages} />
               )}
               {(interview || memoId) && id != null && !current ? (
@@ -788,7 +789,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
                         navigate("interview", "all", original.id);
                       }}
                     >
-                      관련 글 · {original.title}
+                      관련 글{original.title && " · " + original.title}
                     </button>
                   )}
                   {linked.map((x) => (
@@ -809,7 +810,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
                         {lessonPart?.before}
                       </p>
                     )}
-                  {!current.kind && !current.server ? null : current.server && !current.outline ? (
+                  {!current.kind && !pages.detail ? null : current.server && !current.outline ? (
                     <ServerBody content={current.content} />
                   ) : current.kind ? (
                     <p className="plain">{current.text}</p>
@@ -863,7 +864,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
                       className="prev-lesson"
                       onClick={() => read(previous)}
                     >
-                      ← 이전 글 · {previous.title}
+                      ← 이전 글{previous.title && " · " + previous.title}
                     </button>
                   )}
                   {nextLesson && (
@@ -871,7 +872,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
                       className="next-lesson"
                       onClick={() => read(nextLesson)}
                     >
-                      다음 글 · {nextLesson.title} →
+                      다음 글{nextLesson.title && " · " + nextLesson.title} →
                     </button>
                   )}
                   {nextPart && current.stage && (
@@ -1010,7 +1011,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
                   <div className={grid ? "grid" : "list"}>
                     {pagination.items.map(card)}
                   </div>
-                  {!results.length &&
+                  {!results.length && !pages.loading && !pages.error &&
                     !(notes && (memos.error || memos.loading)) && (
                       <p className="empty">
                         {query

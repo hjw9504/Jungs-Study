@@ -71,3 +71,22 @@ test("a pending detail response cannot undo a successful update", async () => {
   await expect(user.update(item, draft)).rejects.toThrow("관리자");
   expect(fetchPage).toHaveBeenCalledTimes(2);
 });
+
+test("a summary cannot satisfy a detail request even while the category is loading", async () => {
+  const {content, ...summary} = draft;
+  const fetchPage = jest.fn(async (path: string) => reply(path.includes("?") ? [summary] : draft));
+  const pages = createStudyPages(fetchPage, true);
+  const category = "?categoryId=2";
+  await Promise.all([pages.load(category), pages.loadDetail("/9271", category, 9271)]);
+  expect(pages.get(category)?.[0].hasContent).toBe(false);
+  expect(pages.get("/9271")?.content).toBe(content);
+  await pages.load(category);
+  expect(pages.knownPages().get("server:sec-algo:9271")?.content).toBe(content);
+});
+
+test("detail requires content even though the list accepts summaries", async () => {
+  const pages = createStudyPages(async () => reply({...draft, content: undefined}), true);
+  await pages.load("/9271");
+  expect(pages.errors.get("/9271")).toContain("응답");
+  expect(pages.get("/9271")).toBeUndefined();
+});
