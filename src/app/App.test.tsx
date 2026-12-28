@@ -963,25 +963,25 @@ test("pagination replaces results and restores the page after reading, searching
   click("nav a[href*=interview]");
   const stories = () => document.querySelectorAll<HTMLElement>(".story");
   const currentPage = () => el(".pagination [aria-current]").textContent;
-  expect(stories()).toHaveLength(8);
+  expect(stories()).toHaveLength(10);
   expect(el<HTMLButtonElement>('[aria-label="이전 페이지"]').disabled).toBe(true);
   click('[aria-label="2페이지"]');
-  expect(stories()).toHaveLength(8);
-  expect(el(".story strong").textContent).toBe(lessons[8].title);
+  expect(stories()).toHaveLength(10);
+  expect(el(".story strong").textContent).toBe(lessons[10].title);
   click('[aria-label="격자 보기"]');
   click(".story");
   await traverse(() => el(".reader .line button").click());
   expect(currentPage()).toBe("2");
-  expect(el(".grid .story strong").textContent).toBe(lessons[8].title);
+  expect(el(".grid .story strong").textContent).toBe(lessons[10].title);
   click('[aria-label="마지막 페이지"]');
-  expect(currentPage()).toBe("19");
-  expect(stories()).toHaveLength(6);
+  expect(currentPage()).toBe("15");
+  expect(stories()).toHaveLength(10);
   expect(el<HTMLButtonElement>('[aria-label="다음 페이지"]').disabled).toBe(true);
   input("header input", lessons[0].title);
   expect(query(".pagination")).toBeNull();
   expect(el(".story strong").textContent).toBe(lessons[0].title);
   await traverse();
-  expect(currentPage()).toBe("19");
+  expect(currentPage()).toBe("15");
   await traverse();
   expect(currentPage()).toBe("2");
   input('[aria-label="학습 과정"]', "실무");
@@ -991,11 +991,12 @@ test("pagination replaces results and restores the page after reading, searching
 test("glossary pages replace terms and restore the page from a linked lesson", async () => {
   await signedIn("USER");
   click("nav a[href*=glossary]");
+  expect(document.querySelectorAll(".glossary article")).toHaveLength(10);
   const first = el(".glossary h3").textContent;
   click('[aria-label="다음 페이지"]');
   const second = el(".glossary h3").textContent;
   expect(second).not.toBe(first);
-  expect(document.querySelectorAll(".glossary article")).toHaveLength(8);
+  expect(document.querySelectorAll(".glossary article")).toHaveLength(9);
   click(".glossary article button");
   await traverse(() => el(".reader .line button").click());
   expect(el(".glossary h3").textContent).toBe(second);
@@ -1005,7 +1006,7 @@ test("glossary pages replace terms and restore the page from a linked lesson", a
 
 test("removing the last bookmark on a page falls back to the preceding page", async () => {
   localStorage.setItem("jungs.study.member.22", JSON.stringify({
-    items: [], folders: [], saved: lessons.slice(0, 9).map(item => item.id), done: [],
+    items: [], folders: [], saved: lessons.slice(0, 11).map(item => item.id), done: [],
   }));
   window.history.replaceState(null, "", "/interview");
   await signedIn();
@@ -1013,7 +1014,7 @@ test("removing the last bookmark on a page falls back to the preceding page", as
   click('[aria-label="다음 페이지"]');
   expect(document.querySelectorAll<HTMLElement>(".story")).toHaveLength(1);
   click(".bookmark");
-  expect(document.querySelectorAll<HTMLElement>(".story")).toHaveLength(8);
+  expect(document.querySelectorAll<HTMLElement>(".story")).toHaveLength(10);
   expect(query(".pagination")).toBeNull();
 });
 
@@ -1085,8 +1086,7 @@ test("AI Native Engineer cases support review, exercises, search and linked term
   click('aside a[href="/ai"]');
   expect(el(".course-picker").textContent).toContain("0 / 11 완료");
   expect(el(".story strong").textContent).toContain("LLM 입문");
-  click('[aria-label="다음 페이지"]');
-  await act(async () => document.querySelectorAll<HTMLElement>(".story")[1].click());
+  await act(async () => document.querySelectorAll<HTMLElement>(".story")[9].click());
   expect(el(".case-study").textContent).toContain("코드 17.9");
   expect(el<HTMLDetailsElement>(".self-check").open).toBe(false);
   click(".self-check summary");
@@ -2102,7 +2102,10 @@ test("loads a category once across pagination, search and opening cached article
   await signedIn();
   await clickAsync('nav a[href="/interview"]');
   expect(pageCalls()).toHaveLength(0);
-  fetch.mockResolvedValueOnce(response([pageRow(), pageRow(8), {...pageRow(9272), title: "다른 글"}, {...pageRow(9273), title: "연습 글"}]));
+  fetch.mockResolvedValueOnce(response([
+    pageRow(), pageRow(8),
+    ...[9272, 9273, 9274, 9275].map(id => ({...pageRow(id), title: "연습 글 " + id})),
+  ]));
   await clickAsync('aside a[href="/algo"]');
   expect(el(".story strong").textContent).toBe("서버 알고리즘 9271");
   click('[aria-label="다음 페이지"]');
@@ -2246,11 +2249,11 @@ test("login restores a memo detail and only requests its existing ID", async () 
 
 test("memo list retains client paging and KST dates while detail uses the response ID", async () => {
   await signedIn();
-  const rows = [90, 82, 78, 60, 53, 50, 41, 32, 19].map(id => ({
+  const rows = [90, 82, 78, 60, 53, 50, 41, 32, 28, 21, 19].map(id => ({
     id, title: "메모 " + id, body: "내용", register_time: "2026-12-31 15:00:00",
   }));
   fetch.mockClear();
-  fetch.mockResolvedValueOnce(response(rows)).mockResolvedValueOnce(response(rows[8]));
+  fetch.mockResolvedValueOnce(response(rows)).mockResolvedValueOnce(response(rows[10]));
   await clickAsync('nav a[href="/memo"]');
   expect(el(".story").textContent).toContain("2027. 1. 1.");
   click('[aria-label="다음 페이지"]');

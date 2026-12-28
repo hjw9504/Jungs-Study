@@ -15,7 +15,7 @@ test("public summaries build routes, opening a lesson fetches only its body and 
   ];
   const detail = {...row, content: {sourcePageId: 10140, sections: ["본문 기초", "실무", "심화"]}};
   const read = jest.fn(async (path: string) => ({
-    ok: true, json: async () => ({error_code: 0, result_data: path === "/api/study-page?page=0&size=8" ? list : detail}),
+    ok: true, json: async () => ({error_code: 0, result_data: path === "/api/study-page?page=0&size=10" ? list : detail}),
   }));
   const original = global.fetch;
   global.fetch = read as unknown as typeof fetch;
@@ -39,7 +39,7 @@ test("public summaries build routes, opening a lesson fetches only its body and 
     await click('aside a[href="/frontend"]');
     await click(".story");
     expect(host.querySelector(".reader")?.textContent).toContain("본문 기초");
-    expect(read.mock.calls.map(([path]) => path)).toEqual(["/api/study-page?page=0&size=8", "/api/study-page/274"]);
+    expect(read.mock.calls.map(([path]) => path)).toEqual(["/api/study-page?page=0&size=10", "/api/study-page/274"]);
   } finally {
     act(() => root.unmount());
     host.remove();

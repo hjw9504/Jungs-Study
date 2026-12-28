@@ -40,16 +40,22 @@ test("mixed pages keep course order, retry failed requests and reuse earlier pag
     await advance();
     expect(host.querySelector(".study-error")).toBeTruthy();
     await advance(".study-error button");
-    expect(host.querySelectorAll(".story")).toHaveLength(8);
+    expect(host.querySelectorAll(".story")).toHaveLength(10);
     expect(host.querySelector(".story")?.textContent).toContain("항목 270");
     await advance('[aria-label="다음 페이지"]');
-    expect(host.querySelectorAll(".story")).toHaveLength(7);
-    expect(host.querySelector(".story")?.textContent).toContain("항목 278");
+    expect(host.querySelectorAll(".story")).toHaveLength(5);
+    expect(host.querySelector(".story")?.textContent).toContain("항목 280");
     await advance('[aria-label="이전 페이지"]');
     expect(read.mock.calls.map(([path]) => path)).toEqual([
-      "/api/study-page?page=0&size=8", "/api/study-page?categoryId=20&page=0&size=8",
-      "/api/study-page?categoryId=20&page=1&size=8", "/api/study-page?categoryId=20&page=1&size=8",
+      "/api/study-page?page=0&size=10", "/api/study-page?categoryId=20&page=0&size=10",
+      "/api/study-page?categoryId=20&page=1&size=10", "/api/study-page?categoryId=20&page=1&size=10",
     ]);
+    // Re-render the same page without changing its item IDs after the TTL.
+    jest.setSystemTime(Date.now() + 301000);
+    await advance('[aria-pressed="false"][aria-label$="보기"]');
+    expect(host.querySelectorAll(".story")).toHaveLength(10);
+    expect(read).toHaveBeenCalledTimes(6);
+    expect(read.mock.calls[4][0]).toBe("/api/study-page?categoryId=20&page=0&size=10");
   } finally {
     act(() => root.unmount());
     jest.useRealTimers();
@@ -73,9 +79,11 @@ const file = process.env.STUDY_SUMMARY_FILE;
     const params = new URL(path, location.origin).searchParams;
     const page = Number(params.get("page"));
     const size = Number(params.get("size"));
+    const category = Number(params.get("categoryId"));
+    const selected = category ? rows.filter((row: {category_id: number}) => row.category_id === category) : rows;
     return {ok: true, json: async () => ({error_code: 0, result_data: {
-      page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size),
-      content: rows.slice(page * size, (page + 1) * size),
+      page, size, totalElements: selected.length, totalPages: Math.ceil(selected.length / size),
+      content: selected.slice(page * size, (page + 1) * size),
     }})};
   });
   global.fetch = read as unknown as typeof fetch;
@@ -89,6 +97,14 @@ const file = process.env.STUDY_SUMMARY_FILE;
     expect(pages.knownPages().get("19.5")?.title).toContain("DOM");
     await pages.lists!.ensure(20, [274]);
     expect(read).toHaveBeenCalledTimes(1 + Math.ceil(rows.length / 100));
+
+    const categoryPages = createStudyPages(undefined, false);
+    read.mockClear();
+    await categoryPages.lists!.ensure(20, [270, 274]);
+    expect(read).toHaveBeenCalledTimes(3);
+    const authRows = rows.filter((row: {category_id: number}) => row.category_id === 9);
+    await categoryPages.lists!.ensure(9, authRows.map((row: {page_id: number}) => row.page_id));
+    expect(read).toHaveBeenCalledTimes(3 + Math.ceil(authRows.length / 10));
   } finally {
     global.fetch = original;
   }

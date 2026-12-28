@@ -361,13 +361,15 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
   }, [store, key, needed, categoryKey, pageId]);
   const [retryCount, retryLists] = useReducer(x => x + 1, 0);
   const [status, setStatus] = useState<{loading: boolean; error?: string}>({loading: false});
+  const snapshot = store.lists?.snapshot();
+  const searchCached = snapshot?.complete.has(undefined) || snapshot?.complete.has(category);
   const searching = id == null && (query.trim() !== "" || course === "mock") &&
     ["home", "interview", "glossary", "learning"].includes(tab);
 
   useEffect(() => {
     const lists = store.lists;
     if (!lists) return;
-    if (!searching) {
+    if (!searching || searchCached) {
       setStatus({loading: false});
       return;
     }
@@ -380,7 +382,7 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
       );
     }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [store, searching, category, tab, query, course, page, filter, retryCount]);
+  }, [store, searching, searchCached, category, tab, query, course, page, filter, retryCount]);
   const loadVisible = useCallback(async (ids: number[], active: () => boolean) => {
     const lists = store.lists;
     if (lists) {
@@ -391,12 +393,13 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
         if (category) groups.set(category, [...(groups.get(category) ?? []), id]);
       }
       setStatus({loading: true});
-      try {
-        await Promise.all([...groups].map(([category, ids]) => lists.ensure(category, ids, active)));
-        if (active()) setStatus({loading: false});
-      } catch (error) {
-        if (active()) setStatus({loading: false, error: (error as Error).message});
-      }
+      // Show each category as it arrives, even if another category fails.
+      const results = await Promise.allSettled([...groups].map(async ([category, ids]) => {
+        await lists.ensure(category, ids, active);
+        if (groups.size > 1 && active()) redraw();
+      }));
+      const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+      if (active()) setStatus({loading: false, error: failed?.reason.message});
       return;
     }
     const keys = new Set<string>();
@@ -416,7 +419,6 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
     redraw();
   }, [store]);
   const detail = pageId && value && !Array.isArray(value) ? value : null;
-  const snapshot = store.lists?.snapshot();
   const mismatch = detail && ((category && detail.part !== part) || (tab === "interview" && detail.id !== id));
   const error = mismatch ? "페이지의 공부 파트가 일치하지 않습니다." :
     needed ? store.errors.get(key) : pageId && value === null ? "학습 글을 찾을 수 없습니다." : null;
@@ -426,7 +428,10 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
       return !snapshot.complete.has(undefined) && !snapshot.complete.has(categoryIds.get(part));
     },
     loadVisible: useMemo(() => !key && !(store.lists && searching)
-      ? {load: loadVisible, delay: store.lists ? 0 : 200, retryCount}
+      ? {
+          load: loadVisible, lists: store.lists, retryCount,
+          clearStatus: () => setStatus(current => current.loading || current.error ? {loading: false} : current),
+        }
       : null, [key, store, searching, loadVisible, retryCount]),
     loadQuestion,
     knownPages: store.knownPages,
@@ -442,12 +447,19 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
 // Load only the categories represented on the visible page.
 export function useVisiblePages(loadVisible: ReturnType<typeof useStudyPages>["loadVisible"], pages: (number | undefined)[]) {
   const ids = [...new Set(pages.filter(Boolean))].sort().join(",");
+  // IDs can stay unchanged when the summaries expire between renders.
+  const rows = loadVisible?.lists?.snapshot().rows;
+  const missing = !!rows && pages.some(id => id && !rows.has(id));
   useEffect(() => {
     if (!loadVisible || !ids) return;
+    if (loadVisible.lists && !missing) {
+      loadVisible.clearStatus();
+      return;
+    }
     let active = true;
-    const timer = setTimeout(() => loadVisible.load(ids.split(",").map(Number), () => active), loadVisible.delay);
+    const timer = setTimeout(() => loadVisible.load(ids.split(",").map(Number), () => active), loadVisible.lists ? 0 : 200);
     return () => { active = false; clearTimeout(timer); };
-  }, [loadVisible, ids]);
+  }, [loadVisible, ids, missing]);
 }
 
 export async function loadGuide(authFetch: PageFetch | undefined) {

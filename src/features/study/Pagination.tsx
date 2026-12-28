@@ -6,7 +6,7 @@ import {
 } from "@heroicons/react/24/outline";
 import React from "react";
 
-export const pageSize = 8;
+export const pageSize = 10;
 
 export function pageForIndex(index: number) {
   return Math.floor(index / pageSize) + 1;

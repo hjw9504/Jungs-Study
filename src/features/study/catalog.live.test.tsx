@@ -21,7 +21,7 @@ const file = process.env.STUDY_CATALOG_FILE;
     : rows.map(({content, ...row}) => row);
   const details = new Map(rows.map(row => [row.page_id, row]));
   const read = jest.fn(async (path: string) => {
-    const data = path === "/api/study-page?page=0&size=8" ? summaries : details.get(Number(path.split("/").pop()));
+    const data = path === "/api/study-page?page=0&size=10" ? summaries : details.get(Number(path.split("/").pop()));
     return {ok: true, json: async () => ({error_code: 0, result_data: data})};
   });
   global.fetch = read as unknown as typeof fetch;
@@ -44,9 +44,9 @@ const file = process.env.STUDY_CATALOG_FILE;
     expect(screen.querySelector(".reader h1")?.textContent).toContain("DOM 구조");
     expect(screen.querySelector(".case-study")?.textContent).toContain("form.childNodes.length");
     expect(read.mock.calls.map(([path]) => path)).toEqual([
-      "/api/study-page?page=0&size=8", "/api/study-page/285", "/api/study-page/274",
+      "/api/study-page?page=0&size=10", "/api/study-page/285", "/api/study-page/274",
     ]);
-    expect(read).toHaveBeenCalledWith("/api/study-page?page=0&size=8", expect.objectContaining({credentials: "omit", method: "GET"}));
+    expect(read).toHaveBeenCalledWith("/api/study-page?page=0&size=10", expect.objectContaining({credentials: "omit", method: "GET"}));
   } finally {
     act(() => app.unmount());
     screen.remove();

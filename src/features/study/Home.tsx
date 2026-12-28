@@ -174,11 +174,14 @@ export default function Home({
               </>,
               "home-resume"
             )}
-          <section className="blog-featured">
+          {featured.length > 0 && <section className="blog-featured">
             <h2>추천 글</h2>
             <div>
-              {featured.map((item) =>
-                link(
+              {featured.map((item) => !item.title ? (
+                <div key={item.id} className="home-article" aria-busy={!pages.error}>
+                  <strong>{pages.error ? "추천 글을 불러오지 못했습니다." : "추천 글을 불러오는 중…"}</strong>
+                </div>
+              ) : link(
                   item,
                   <span>
                     <small>
@@ -186,11 +189,11 @@ export default function Home({
                         ? "JAVA　/　JVM"
                         : "REDIS　/　DISTRIBUTED SYSTEMS"}
                     </small>
-                    <strong>{item.title || "불러오는 중…"}</strong>
+                    <strong>{item.title}</strong>
                     <span>
-                      {item.walkthrough?.scene ||
+                      {item.summary ||
+                        item.walkthrough?.scene ||
                         item.question ||
-                        item.summary ||
                         item.tags?.join(" · ")}
                     </span>
                   </span>,
@@ -198,7 +201,7 @@ export default function Home({
                 )
               )}
             </div>
-          </section>
+          </section>}
           <section className="blog-feed">
             <div className="line">
               <h2>기술 글</h2>
@@ -232,7 +235,7 @@ export default function Home({
             </div>
             {feed.slice(0, limit).map((item) => {
               const part = parts.find((p) => p.id === item.part);
-              if (!part) return null;
+              if (!part || (!item.title && pages.error)) return null;
               return link(
                 item,
                 <>
@@ -249,9 +252,9 @@ export default function Home({
                     </small>
                     <strong>{item.title || "불러오는 중…"}</strong>
                     <span>
-                      {item.walkthrough?.scene ||
+                      {item.summary ||
+                        item.walkthrough?.scene ||
                         item.question ||
-                        item.summary ||
                         item.tags?.join(" · ")}
                     </span>
                   </span>
