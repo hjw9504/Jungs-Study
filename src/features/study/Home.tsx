@@ -36,9 +36,6 @@ export default function Home({
   const [expanded, setExpanded] = useState(false);
   const [topic, setTopic] = useState("");
   const [limit, setLimit] = useState(5);
-  const featured = [22, 80]
-    .map((id) => posts.find((post) => post.pageId === id))
-    .filter((post): post is StudyItem => post !== undefined);
   const picks = [52, 83, 43, 90, 114];
   const feed = topic
     ? posts.filter((post) => post.part === "sec-" + topic)
@@ -46,11 +43,7 @@ export default function Home({
         ...picks
           .map((id) => posts.find((post) => post.pageId === id))
           .filter((post): post is StudyItem => post !== undefined),
-        ...posts.filter(
-          (post) =>
-            (post.pageId == null || !picks.includes(post.pageId)) &&
-            !featured.includes(post)
-        ),
+        ...posts.filter((post) => post.pageId == null || !picks.includes(post.pageId)),
       ];
   const today = posts[dayNumber() % posts.length];
   const questionSection = useRef<HTMLElement>(null);
@@ -69,7 +62,7 @@ export default function Home({
     observer.observe(section);
     return () => observer.disconnect();
   }, [questionId, loadQuestion, query]);
-  const visible = [...featured, ...feed.slice(0, limit), ...(today ? [today] : [])];
+  const visible = [...feed.slice(0, limit), ...(today ? [today] : [])];
   useVisiblePages(
     pages.loadVisible,
     query.trim() ? [] : [...visible.map((post) => post.pageId), recent?.pageId]
@@ -174,34 +167,6 @@ export default function Home({
               </>,
               "home-resume"
             )}
-          {featured.length > 0 && <section className="blog-featured">
-            <h2>추천 글</h2>
-            <div>
-              {featured.map((item) => !item.title ? (
-                <div key={item.id} className="home-article" aria-busy={!pages.error}>
-                  <strong>{pages.error ? "추천 글을 불러오지 못했습니다." : "추천 글을 불러오는 중…"}</strong>
-                </div>
-              ) : link(
-                  item,
-                  <span>
-                    <small>
-                      {item.pageId === 22
-                        ? "JAVA　/　JVM"
-                        : "REDIS　/　DISTRIBUTED SYSTEMS"}
-                    </small>
-                    <strong>{item.title}</strong>
-                    <span>
-                      {item.summary ||
-                        item.walkthrough?.scene ||
-                        item.question ||
-                        item.tags?.join(" · ")}
-                    </span>
-                  </span>,
-                  "home-article"
-                )
-              )}
-            </div>
-          </section>}
           <section className="blog-feed">
             <div className="line">
               <h2>기술 글</h2>

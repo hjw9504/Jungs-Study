@@ -4,7 +4,10 @@ import App from "../../app/App";
 import {lessons} from "./library";
 import {categoryIds} from "./studyPages";
 
-test("home displays ready recommendations while another request is pending, then retries only the failure", async () => {
+// Keep today's question in the introductory category, independent of the date.
+jest.mock("./LearningHome", () => ({...jest.requireActual("./LearningHome"), dayNumber: () => 0}));
+
+test("home loads the feed without featured requests and retries only the failed category", async () => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
   Object.defineProperty(window, "crypto", {configurable: true, value: require("crypto")});
   window.scrollTo = jest.fn();
@@ -23,7 +26,7 @@ test("home displays ready recommendations while another request is pending, then
     const page = Number(params.get("page"));
     const size = Number(params.get("size"));
     categories.push(category);
-    if (category === 10 && fail) {
+    if (category === 11 && fail) {
       fail = false;
       await delayed;
       throw Error("offline");
@@ -43,17 +46,19 @@ test("home displays ready recommendations while another request is pending, then
   try {
     await act(async () => { root.render(<App />); });
     await act(async () => { jest.advanceTimersByTime(10); });
-    const section = host.querySelector(".blog-featured")!;
-    expect(section.querySelector("a")?.textContent).toContain("요약 22");
-    expect(section.querySelectorAll("a")).toHaveLength(1);
+    expect(host.querySelector(".blog-featured")).toBeNull();
+    expect(categories).not.toContain(4);
+    expect(categories).not.toContain(10);
+    const section = host.querySelector(".blog-feed")!;
+    expect(section.textContent).toContain("요약 52");
     await act(async () => { finish(); });
-    expect(section.textContent).toContain("불러오지 못했습니다");
+    expect(host.querySelector(".study-error")).toBeTruthy();
     const count = categories.length;
     await act(async () => { host.querySelector<HTMLElement>(".study-error button")!.click(); });
     await act(async () => { jest.advanceTimersByTime(10); });
-    expect(categories.slice(count)).toEqual([10]);
-    expect(section.querySelectorAll("a")).toHaveLength(2);
-    expect(section.textContent).toContain("요약 80");
+    expect(categories.slice(count)).toEqual([11]);
+    expect(section.querySelectorAll(".blog-post")).toHaveLength(5);
+    expect(section.textContent).toContain("요약 83");
     expect(host.querySelector(".study-error")).toBeNull();
   } finally {
     act(() => root.unmount());

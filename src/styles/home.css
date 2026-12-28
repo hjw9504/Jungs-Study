@@ -61,28 +61,10 @@
   .home-question { padding: 18px; }
   .home-search { padding: 0 10px; gap: 6px; }
 }
-.home-kicker, .blog-featured small { font: 600 .74rem/1.6 "JetBrains Mono Variable", monospace; letter-spacing: .06em; }
-.home-kicker { color: var(--blue); }
+.home-kicker { color: var(--blue); font: 600 .74rem/1.6 "JetBrains Mono Variable", monospace; letter-spacing: .06em; }
 .home-intro h1 { margin: 7px 0; font-size: clamp(1.7rem, 4vw, 2.6rem); }
 .home-intro p, .post-text span { color: var(--muted); }
-.blog-featured, .blog-feed { margin-top: 36px; }
-.blog-featured > div { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 14px; }
-.blog-featured .home-article {
-  position: relative; overflow: hidden; margin: 0; align-items: start; justify-content: start; padding: 26px;
-  color: #fff; background: linear-gradient(120deg,#14284a,#2a4c7a); border-radius: 18px;
-}
-.blog-featured .home-article:nth-child(2) { background: linear-gradient(120deg,#0e383b,#205e5a); }
-.blog-featured .home-article::before {
-  content: ""; position: absolute; inset: 0; opacity: .25; pointer-events: none;
-  background: radial-gradient(#c8f6ff 1px,transparent 1px) 0 0/13px 13px;
-  mask-image: linear-gradient(115deg,transparent 50%, black);
-}
-.blog-featured .home-article:hover { transform: translateY(-3px); }
-.blog-featured small { color: #b1d8ff; }
-.blog-featured a:nth-child(2) small { color: #a3efd8; }
-.blog-featured strong { display: block; font-size: 1.27rem; line-height: 1.45; margin: 22px 0 10px; }
-.blog-featured span span { font-weight: 400; opacity: .88; }
-.blog-featured svg { margin-left: auto; }
+.blog-feed { margin-top: 36px; }
 .blog-tags { display: flex; gap: 8px; flex-wrap: wrap; }
 .blog-tags button, .blog-more { padding: 6px 15px; background: var(--field); border: 1px solid var(--line); border-radius: 20px; font-size: var(--caption); }
 .blog-tags button[aria-pressed=true] { color: var(--field); background: var(--heading); }
@@ -94,9 +76,6 @@
 .post-text strong { display: block; margin: 3px 0; font-size: 1.15rem; }
 .blog-more { display: flex; margin: 20px auto; }
 @media (max-width: 680px) {
-  .blog-featured > div { grid-template-columns: 1fr; gap: 12px; }
-  .blog-featured .home-article { padding: 20px; }
-  .blog-featured strong { font-size: 1.12rem; margin-top: 12px; }
   .blog-post { gap: 10px; }
   .blog-post > svg, .post-icon { display: none; }
   .blog-tags button { padding: 5px 10px; }

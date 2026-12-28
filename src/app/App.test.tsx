@@ -1645,7 +1645,7 @@ test.each(["/", "/interview", "/glossary"])("guests browse %s without private da
   expect(el<HTMLAnchorElement>("nav .selected").pathname).toBe(path);
   expect(document.querySelectorAll("nav [aria-label*='로그인 필요']")).toHaveLength(3);
   expect(query(".admin-menu")).toBeNull();
-  await clickAsync(path === "/" ? ".home-article" : path === "/glossary" ? ".glossary article button" : ".story");
+  await clickAsync(path === "/" ? ".blog-post" : path === "/glossary" ? ".glossary article button" : ".story");
   expect(el(".reader")).toBeTruthy();
   click(".bookmark");
   expect(el("dialog").textContent).toContain("로그인하기");
@@ -2045,7 +2045,7 @@ test("home searches both libraries, restores the query and handles no matches", 
 test("home resumes a signed-in member's latest article", async () => {
   await signedIn();
   expect(query(".home-resume")).toBeNull();
-  await clickAsync(".home-article");
+  await clickAsync(".blog-post");
   const path = window.location.pathname;
   const title = el(".reader h1").textContent;
   click(".brand");
