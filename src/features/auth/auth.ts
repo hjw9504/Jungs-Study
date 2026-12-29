@@ -1,3 +1,4 @@
+import {prepareStudyDetail} from "../study/studyPages";
 import {apiFetch} from "./apiFetch";
 import {loginDestination, loginRoute, normalizeLocation, routeAt} from "../../app/routes";
 import { useState, useEffect, useRef } from "react";
@@ -152,6 +153,7 @@ async function socialResult(params: URLSearchParams) {
       Date.now() >= request.time + socialLifetime || !idpType || !Object.hasOwn(providers, idpType))
     throw Error("간편 로그인을 다시 시작해 주세요.");
   const target = new URL(request.path || "/", studyUrl);
+  prepareStudyDetail(target.pathname);
   const tab = routeAt(target.pathname);
   const path = tab?.id ? tab.path : "/";
   window.history.replaceState(null, "", path + (target.searchParams.has("guide") ? "?guide=1" : ""));
@@ -339,6 +341,14 @@ export function useAuth() {
   }
   useEffect(() => {
     let active = true;
+    const {returnTab, returnPageId} = window.history.state ?? {};
+    if (window.location.pathname === loginRoute.path && Number.isSafeInteger(returnPageId) &&
+        (returnTab === "interview" || returnTab === "glossary")) {
+      // A refresh on /login preserves history.state but drops the in-memory route map.
+      prepareStudyDetail("/" + returnTab + "/" + returnPageId);
+    } else {
+      prepareStudyDetail(window.location.pathname);
+    }
     normalizeLocation();
     window.addEventListener("popstate", normalizeLocation);
     async function restore() {

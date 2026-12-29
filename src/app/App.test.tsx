@@ -88,6 +88,8 @@ beforeEach(() => {
     if (path.startsWith("/api/study-page?")) return response([]);
     if (path.startsWith("/api/study-page/")) {
       const page_id = Number(path.split("/").pop());
+      const term = testTerms.find(item => item.page_id === page_id);
+      if (term) return response(term);
       const lesson = lessons.find(item => item.pageId === page_id);
       if (lesson) return response({page_id, category_id: categoryIds.get(lesson.part), isPublished: true,
         title: lesson.title, tags: lesson.tags, content: {sourcePageId: lesson.sourcePageId,
@@ -1986,6 +1988,28 @@ test.each([
   expect(window.location.pathname).toBe(canonical);
   expect(el("aside a.on")).toBeTruthy();
   expectPublicReads();
+});
+
+test("bookmark login restores the lesson, open sections and position once", async () => {
+  window.history.replaceState(null, "", "/frontend/274");
+  await mount();
+  el<HTMLDetailsElement>(".stage-box").open = true;
+  window.scrollY = 640;
+  click(".reader .bookmark");
+  click("dialog .primary");
+  expect(window.location.pathname).toBe("/login");
+  window.scrollY = 0;
+  fetch.mockResolvedValueOnce(response({access_token: "example", member_id: 22}));
+  input("[name=id]", "study");
+  input("[name=password]", "test");
+  await act(async () => { Simulate.submit(el("form")); });
+  expect(window.location.pathname).toBe("/frontend/274");
+  expect(el<HTMLDetailsElement>(".stage-box").open).toBe(true);
+  expect(window.scrollTo).toHaveBeenCalledWith(0, 640);
+  expect(sessionStorage.getItem("jungs.study.readingReturn")).toBeNull();
+  expect(query(".study-error")).toBeNull();
+  click(".reader .bookmark");
+  expect(el(".reader .bookmark").classList.contains("active")).toBe(true);
 });
 
 test("direct term link restores category after refresh, login and return to list", async () => {

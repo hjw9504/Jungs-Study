@@ -4,6 +4,7 @@ import {loginDestination, loginRoute, routeAt} from "./routes";
 import ThemeToggle, {useTheme} from "../components/ThemeToggle";
 import {useAuth} from "../features/auth/auth";
 import Login from "../features/auth/Login";
+import {rememberReading} from "../features/study/readingReturn";
 import Study from "../features/study/Study";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "@fontsource-variable/jetbrains-mono";
@@ -41,10 +42,12 @@ export default function App() {
   function openLogin(returnTab: string, register = false) {
     const current = routeAt(window.location.pathname);
     const target = current?.id === returnTab ? current : null;
+    rememberReading(target);
     window.history.pushState({returnTab, returnPageId: target?.pageId, returnPart: target?.filter}, "", loginRoute.path + (register ? "#register" : ""));
     readLocation();
   }
   function browse() {
+    rememberReading();
     window.history.pushState(null, "", "/");
     auth.dismissError();
     readLocation();

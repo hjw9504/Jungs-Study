@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useReducer, useState} from "react";
 import type {Auth} from "../auth/auth";
 import {apiFetch} from "../auth/apiFetch";
 import type {Lab, StudyView, StudyItem} from "./types";
-import {registerStudyRoutes, serverIdentity} from "../../app/routes";
+import {registerStudyRoutes, routeAt, serverIdentity} from "../../app/routes";
 import {createPagedLists, listPath, readPage} from "./pagedLists";
 import {pageSize} from "./Pagination";
 import {parts, lessons, setLessons, sheet} from "./library";
@@ -176,15 +176,26 @@ function courseRoutes() {
   }));
 }
 
+// A deep link can be the first screen, including after an OAuth redirect.
+// Register canonical IDs before the router or history captures a temporary server ID.
+let pagedCatalog = false;
+export function prepareStudyDetail(path: string) {
+  if (sheet || !/\/[1-9]\d*\/?$/.test(path) || !routeAt(path)?.public) return;
+  indexCatalog(courseRoutes());
+  pagedCatalog = true;
+}
+
 async function fetchCatalog() {
   const rows = await request(undefined, listPath());
   if (!Array.isArray(rows)) {
     readPage(rows, 0, pageSize);
     indexCatalog(courseRoutes());
     firstPage = batch(rows, 0, pageSize, false);
+    pagedCatalog = true;
     publicCategories.clear();
     return;
   }
+  pagedCatalog = false;
   firstPage = undefined;
   indexCatalog(rows);
   const categories = new Map<string, ServerItem[]>();
@@ -211,7 +222,7 @@ function trimCache<T>(entries: Map<string, T>) {
 
 // One cache per dashboard and role. No private response goes to localStorage.
 export function createStudyPages(authFetch: PageFetch | undefined, admin: boolean, ready = !!sheet) {
-  const lists = ready && firstPage ? createPagedLists(!admin ? firstPage : undefined,
+  const lists = ready && pagedCatalog ? createPagedLists(!admin ? firstPage : undefined,
     async (path, page, size, category) => batch(await request(authFetch, path), page, size, admin, category)) : null;
   const cache = new Map<string, {value: ServerItem | ServerItem[] | null; until: number}>();
   if (ready && !admin && Date.now() < publicUntil) {
@@ -419,7 +430,7 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
     redraw();
   }, [store]);
   const detail = pageId && value && !Array.isArray(value) ? value : null;
-  const mismatch = detail && ((category && detail.part !== part) || (tab === "interview" && detail.id !== id));
+  const mismatch = detail && (detail.pageId !== pageId || (category && detail.part !== part));
   const error = mismatch ? "페이지의 공부 파트가 일치하지 않습니다." :
     needed ? store.errors.get(key) : pageId && value === null ? "학습 글을 찾을 수 없습니다." : null;
   return {
@@ -436,6 +447,7 @@ export function useStudyPages(auth: Pick<Auth, "authFetch" | "isAdmin">, {tab, f
     loadQuestion,
     knownPages: store.knownPages,
     knownTerms: () => store.knownPages(true),
+    missing: !!pageId && value === null,
     detail: mismatch ? null : detail,
     loading: key ? needed && !error : status.loading, error: key ? error : status.error,
     retry() { if (!key) return retryLists(); store.load(key).then(redraw); redraw(); },

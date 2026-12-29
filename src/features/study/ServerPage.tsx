@@ -51,7 +51,7 @@ export function PageStatus({pages}: {pages: ReturnType<typeof useStudyPages>}) {
   return (
     <p role="alert" className="study-error">
       {pages.error}
-      <button className="link" onClick={pages.retry}>다시 시도</button>
+      {!pages.missing && <button className="link" onClick={pages.retry}>다시 시도</button>}
     </p>
   );
 }

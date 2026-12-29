@@ -106,11 +106,11 @@ export default function Glossary({edit, id, list, query, filter, page, change, n
         <PageStatus pages={pages} />
         {detail ? (
           <div className="line term-tools">
-            <button className="link" onClick={list}>← 목록으로</button>
+            <button className="link" onClick={list}>← {pages.missing ? "파트 목록으로" : "목록으로"}</button>
             {pages.update && pages.detail && (
               <button onClick={() => edit(pages.detail)}>수정</button>
             )}
-            <CopyLink title={detail.name} path={viewPath({tab: "glossary", id})} />
+            {!pages.missing && <CopyLink title={detail.name} path={viewPath({tab: "glossary", id})} />}
           </div>
         ) : (
           <>
@@ -124,7 +124,7 @@ export default function Glossary({edit, id, list, query, filter, page, change, n
             </div>
           </>
         )}
-        {(detail ? [{entry: detail}] : pagination.items).filter(({entry}) => entry.name).map(({entry}) => (
+        {!pages.missing && (detail ? [{entry: detail}] : pagination.items).filter(({entry}) => entry.name).map(({entry}) => (
           <article key={entry.pageId}>
             {detail ? (
               <h1>{entry.name}{entry.short && " (" + entry.short + ")"}</h1>

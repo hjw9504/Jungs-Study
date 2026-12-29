@@ -10,6 +10,7 @@ import {
   serverIdentity,
   memoIdOf,
 } from "../../app/routes";
+import {useReadingReturn} from "./readingReturn";
 import useStudyHistory, {home} from "./useStudyHistory";
 import type {CodeSession} from "../code/types";
 import {CopyLink, ItemLink, PageLink} from "./PageLink";
@@ -166,6 +167,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
     toNote(row, noteFolders, data.memoLinks)
   );
   const pages = useStudyPages(auth, {tab, filter, id, query, course, page});
+  useReadingReturn(!!auth.user, pages.detail?.pageId, pages.missing);
   const updatePage = pages.update;
   const personal = data.items.filter(
     (x) => x.kind === (interview ? "blog" : tab)
@@ -229,7 +231,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
       ? remote.concat(personal)
       : [];
   const current =
-    id == null || (serverIdentity(id) && !pages.detail)
+    id == null || pages.missing || (serverIdentity(id) && !pages.detail)
       ? null
       : all.find((item) => item.id === id);
   const reading = !notes && current?.id;
@@ -331,6 +333,10 @@ function Dashboard({auth, openLogin}: StudyProps) {
     update({ratings: {...ratings, [current.id]: {label, due: due.getTime()}}});
   }
   const title = [...filters, ...categories].find((p) => p.id === filter)?.name;
+  function returnToPart() {
+    const part = routeAt(window.location.pathname)?.filter ?? filter;
+    change({id: null, filter: part, page: 1, query: "", course: "all"}, {push: false});
+  }
   function promptLogin(target = tab) {
     show({mode: "login", returnTab: target});
   }
@@ -653,7 +659,7 @@ function Dashboard({auth, openLogin}: StudyProps) {
             edit={(item) => item && show({mode: "server", item})}
             {...{
               id,
-              list,
+              list: pages.missing ? returnToPart : list,
               query,
               filter,
               page,
@@ -727,8 +733,8 @@ function Dashboard({auth, openLogin}: StudyProps) {
                 <PageStatus pages={pages} />
               )}
               {(interview || memoId) && id != null && !current ? (
-                <button className="link" onClick={list}>
-                  목록으로
+                <button className="link" onClick={pages.missing ? returnToPart : list}>
+                  {pages.missing ? "파트 목록으로" : "목록으로"}
                 </button>
               ) : current ? (
                 <Reader
