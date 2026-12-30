@@ -85,11 +85,11 @@ export default function PasskeySettings({send}: {send: AuthFetch}) {
         {keys?.length === 0 && <li>등록한 패스키가 없습니다.</li>}
         {keys?.map(key => (
           <li key={key.id}>
-            <span>{key.name}
-              {key.register_time && <small>등록일 {key.register_time.slice(0, 10)}</small>}
+            <span>패스키 #{key.id}
+              {key.registerTime && <small>등록일 {key.registerTime.slice(0, 10)}</small>}
             </span>
-            <button disabled={busy} aria-label={key.name + " 패스키 삭제"} onClick={() => {
-              if (window.confirm(key.name + " 패스키를 계정에서 삭제할까요? 삭제하면 이 패스키로 로그인할 수 없습니다.")) manage(key);
+            <button disabled={busy} aria-label={"패스키 #" + key.id + " 삭제"} onClick={() => {
+              if (window.confirm("패스키 #" + key.id + ", 계정에서 삭제할까요? 삭제하면 이 패스키로 로그인할 수 없습니다.")) manage(key);
             }}>{pending === key ? "삭제 중…" : "삭제"}</button>
           </li>
         ))}

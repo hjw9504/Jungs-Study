@@ -3,7 +3,7 @@ import type {PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestO
 import type {AuthFetch, LoginResult} from "./auth";
 import {apiFetch} from "./apiFetch";
 
-export type Passkey = {id: string | number; name: string; register_time?: string};
+export type Passkey = {id: number; registerTime?: string | null};
 export const supportsPasskeys = () => window.isSecureContext && browserSupportsWebAuthn();
 const unavailable = "패스키 서비스를 아직 사용할 수 없습니다. 다른 로그인 방법을 이용해 주세요.";
 const registrationErrors: Record<number, string> = {
@@ -23,7 +23,6 @@ async function request<T>(send: AuthFetch, path: string, method: string, body?: 
     : unavailable;
   if ([404, 405, 501].includes(response.status)) throw Error(serviceError);
 
-  if (method === "DELETE" && response.status === 204) return undefined as T;
   const json = await response.json().catch(() => { throw Error(serviceError); });
   if (path.startsWith("/register/") && registrationErrors[json?.error_code])
     throw Error(registrationErrors[json.error_code]);
@@ -89,13 +88,13 @@ export async function registerPasskey(send: AuthFetch, deviceOnly: boolean) {
 export async function listPasskeys(send: AuthFetch) {
   const keys = await request<Passkey[]>(send, "", "GET");
   if (!Array.isArray(keys) || !keys.every(key =>
-    (typeof key?.id === "string" ? /^[\w-]+$/.test(key.id) : Number.isSafeInteger(key?.id)) &&
-    typeof key.name === "string" && key.name.trim() &&
-    (key.register_time == null || typeof key.register_time === "string")
-  )) throw Error(failed);
+    Number.isSafeInteger(key?.id) && key.id > 0 &&
+    (key.registerTime == null || typeof key.registerTime === "string")
+  )) throw Error("패스키 목록의 응답 형식을 확인할 수 없습니다.");
   return keys;
 }
 
-export function deletePasskey(send: AuthFetch, key: Passkey) {
-  return request(send, "/" + encodeURIComponent(key.id), "DELETE");
+export async function deletePasskey(send: AuthFetch, key: Passkey) {
+  const result = await request<string>(send, "/" + key.id, "DELETE");
+  if (result !== "success") throw Error(failed);
 }

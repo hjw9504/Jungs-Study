@@ -2669,18 +2669,18 @@ describe("passkey sign-in and management", () => {
     await signedIn();
     click(".login");
     fetch.mockClear();
-    fetch.mockResolvedValueOnce(response([{id: "key_1", name: "Mac", register_time: "2026-12-30T10:00:00"}]))
-      .mockResolvedValueOnce({ok: true, status: 204});
+    fetch.mockResolvedValueOnce(response([{id: 42, credentialId: "key_1", transports: ["internal", "hybrid"], registerTime: "2026-12-30T10:00:00"}]))
+      .mockResolvedValueOnce(response("success"));
     await clickAsync(".key-manage");
     expect(fetch.mock.calls[0][0]).toBe("/api/passkey");
     expect(fetch.mock.calls[0][1].method).toBe("GET");
-    expect(el("#passkey-list").textContent).toContain("Mac");
+    expect(el("#passkey-list").textContent).toContain("패스키 #42");
     expect(el("#passkey-list").textContent).toContain("등록일 2026-12-30");
     jest.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     await clickAsync("#passkey-list button");
     expect(fetch).toHaveBeenCalledTimes(1);
     await clickAsync("#passkey-list button");
-    expect(fetch.mock.calls[1][0]).toBe("/api/passkey/key_1");
+    expect(fetch.mock.calls[1][0]).toBe("/api/passkey/42");
     expect(fetch.mock.calls[1][1].method).toBe("DELETE");
     for (const [, options] of fetch.mock.calls) expect(options.headers.Authorization).toBe("Bearer example");
     expect(el("#passkey-list").textContent).toContain("등록한 패스키가 없습니다");
@@ -2690,7 +2690,7 @@ describe("passkey sign-in and management", () => {
     await signedIn();
     click(".login");
     fetch.mockResolvedValueOnce({ok: false, status: 404})
-      .mockResolvedValueOnce(response([{id: 7, name: "iPhone"}]))
+      .mockResolvedValueOnce(response([{id: 7, credentialId: "key_2", transports: null, registerTime: null}]))
       .mockResolvedValueOnce(response(false));
     await clickAsync(".key-manage");
     expect(el(".passkeys [role=alert]").textContent).toContain("관리 서비스");
@@ -2698,7 +2698,7 @@ describe("passkey sign-in and management", () => {
     await clickAsync(".key-manage");
     jest.spyOn(window, "confirm").mockReturnValue(true);
     await clickAsync("#passkey-list button");
-    expect(el("#passkey-list").textContent).toContain("iPhone");
+    expect(el("#passkey-list").textContent).toContain("패스키 #7");
     expect(el(".passkeys [role=alert]").textContent).toContain("실패");
     await clickAsync(".key-manage");
     expect(el("#passkey-list").hidden).toBe(true);
