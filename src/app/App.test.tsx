@@ -321,7 +321,9 @@ test("expired session hides the dashboard", async () => {
   expect(el("form")).toBeTruthy();
 });
 
-test.each(["kakao", "naver", "google"])("linked %s login", async provider => {
+test.each(["kakao", "naver", "google"].flatMap(provider =>
+  ["USER", "ADMIN"].map(role => ({provider, role}))
+))("linked $provider login as $role", async ({provider, role}) => {
   const app = "https://jungs-auth.dev/";
   expect(startSocial(provider, "http://64.176.241.143")).toBe(app + "#social=" + provider);
   const url = startSocial(provider, "https://jungs-auth.dev");
@@ -335,7 +337,7 @@ test.each(["kakao", "naver", "google"])("linked %s login", async provider => {
   window.history.replaceState(null, "", "/#state=test&idp_type=" + provider + "&redirect=/");
   fetch.mockResolvedValueOnce(response({idp_type: provider, idp_user_id: "123"}))
     .mockResolvedValueOnce(response(true))
-    .mockResolvedValueOnce(response({ access_token: "example", member_id: 22 }));
+    .mockResolvedValueOnce(response({ access_token: "example", member_id: 22, role }));
   await mount();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     "/api/oauth/token/verify/" + provider, "/api/oauth/check/idp/register", "/api/user/idp/login"
@@ -2522,4 +2524,183 @@ test("guest glossary links the new DOM term to its frontend lesson", async () =>
   await clickAsync(".glossary article button");
   expect(window.location.pathname).toBe("/frontend/274");
   expectPublicReads();
+});
+
+jest.mock("@simplewebauthn/browser", () => ({...jest.requireActual("@simplewebauthn/browser")}));
+
+describe("passkey sign-in and management", () => {
+  const webauthn = require("@simplewebauthn/browser");
+  beforeEach(() => {
+    Object.defineProperty(window, "isSecureContext", {configurable: true, value: true});
+    jest.spyOn(webauthn, "browserSupportsWebAuthn").mockReturnValue(true);
+    jest.spyOn(webauthn, "platformAuthenticatorIsAvailable").mockResolvedValue(false);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    Reflect.deleteProperty(window, "isSecureContext");
+  });
+
+  test.each(["ADMIN", "USER"])("passkey login as %s skips email verification", async role => {
+    await mountLogin();
+    const options = {challenge: "example"};
+    const assertion = {id: "key1", response: {signature: "signed"}};
+    const prompt = jest.spyOn(webauthn, "startAuthentication").mockResolvedValue(assertion);
+    fetch.mockResolvedValueOnce(response(options))
+      .mockResolvedValueOnce(response({access_token: "example", member_id: 22, name: "테스트", role}));
+    await clickAsync(".passkey-login");
+    expect(prompt).toHaveBeenCalledWith({optionsJSON: {
+      ...options, hints: ["client-device", "hybrid", "security-key"], userVerification: "preferred",
+    }});
+    expect(fetch.mock.calls[0][0]).toBe("/api/passkey/login/options");
+    expect(fetch.mock.calls[0][1].method).toBe("GET");
+    expect(fetch.mock.calls[0][1].body).toBeUndefined();
+    expect(fetch.mock.calls[1][0]).toBe("/api/passkey/login/verify");
+    expect(fetch.mock.calls[1][1].method).toBe("POST");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(assertion);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(query("[name=code]")).toBeNull();
+    expect(el("nav").textContent?.includes("채용 공고")).toBe(role === "ADMIN");
+    expect(el(".login").textContent).toBe("테스트");
+  });
+
+  test("production passkey options on localhost link to the correct login origin", async () => {
+    await mountLogin();
+    const prompt = jest.spyOn(webauthn, "startAuthentication");
+    fetch.mockResolvedValueOnce(response({challenge: "example", rpId: "jungs-auth.dev"}));
+    await clickAsync(".passkey-login");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(prompt).not.toHaveBeenCalled();
+    expect(el('[role="alert"] a').getAttribute("href")).toBe("https://jungs-auth.dev/login");
+    expect(el<HTMLButtonElement>("form .primary").disabled).toBe(false);
+  });
+
+  test("missing API and cancelled prompts keep password login available", async () => {
+    await mountLogin();
+    fetch.mockResolvedValueOnce({ok: false, status: 404});
+    await clickAsync(".passkey-login");
+    expect(el('[role="alert"]').textContent).toContain("패스키 서비스");
+    jest.spyOn(webauthn, "startAuthentication").mockRejectedValue(new DOMException("", "NotAllowedError"));
+    fetch.mockResolvedValueOnce(response({publicKey: {challenge: "example"}}));
+    await clickAsync(".passkey-login");
+    expect(el('[role="alert"]').textContent).toContain("취소");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(el<HTMLButtonElement>("form .primary").disabled).toBe(false);
+  });
+
+  const registrationOptions = {
+    challenge: "YWJj",
+    rp: {id: "localhost", name: "Auth Server"},
+    user: {id: "MjI", name: "study", displayName: "테스트"},
+    pubKeyCredParams: [{type: "public-key", alg: -7}],
+  };
+
+  test("device registration requests a discoverable, user-verified platform credential", async () => {
+    webauthn.platformAuthenticatorIsAvailable.mockResolvedValue(true);
+    await signedIn();
+    await clickAsync(".login");
+    expect(el(".key-action").textContent).toBe("이 기기에 패스키 등록");
+    const prompt = jest.spyOn(webauthn, "startRegistration").mockResolvedValue({id: "key_1"});
+    fetch.mockResolvedValueOnce(response(registrationOptions)).mockResolvedValueOnce(response("success"));
+    await clickAsync(".key-action");
+    expect(prompt).toHaveBeenCalledWith({optionsJSON: {
+      ...registrationOptions, hints: ["client-device"],
+      authenticatorSelection: {
+        authenticatorAttachment: "platform", residentKey: "required",
+        requireResidentKey: true, userVerification: "required",
+      },
+    }});
+    fetch.mockResolvedValueOnce(response(registrationOptions)).mockResolvedValueOnce(response("success"));
+    await clickAsync(".key-options button:last-child");
+    expect(prompt).toHaveBeenLastCalledWith({optionsJSON: registrationOptions});
+  });
+
+  test("registration uses the two authenticated Spring endpoints without listing keys", async () => {
+    await signedIn();
+    click(".login");
+    fetch.mockClear();
+    expect(el(".key-action").textContent).toBe("패스키 등록");
+    const credential = {
+      id: "key_1", rawId: "key_1", type: "public-key", clientExtensionResults: {},
+      response: {attestationObject: "example", clientDataJSON: "data", transports: ["internal"]},
+    };
+    const prompt = jest.spyOn(webauthn, "startRegistration").mockResolvedValue(credential);
+    fetch.mockResolvedValueOnce(response(registrationOptions)).mockResolvedValueOnce(response("success"));
+    await clickAsync(".key-action");
+    expect(prompt).toHaveBeenCalledWith({optionsJSON: registrationOptions});
+    expect(fetch.mock.calls.map(([path, init]) => [path, init.method])).toEqual([
+      ["/api/passkey/register/options", "GET"],
+      ["/api/passkey/register/verify", "POST"],
+    ]);
+    expect(fetch.mock.calls[0][1].body).toBeUndefined();
+    expect(fetch.mock.calls[1][1].headers["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(credential);
+    for (const [, options] of fetch.mock.calls) expect(options.headers.Authorization).toBe("Bearer example");
+    expect(el(".passkeys [role=status]").textContent).toContain("등록했습니다");
+  });
+
+  test.each([[401, "만료"], [402, "검증에 실패"], [403, "이미 등록"], [0, "실패"]] as const)(
+    "registration rejects invalid verification result (error code %i)", async (error_code, message) => {
+      await signedIn();
+      click(".login");
+      jest.spyOn(webauthn, "startRegistration").mockResolvedValue({id: "key_1"});
+      fetch.mockResolvedValueOnce(response(registrationOptions)).mockResolvedValueOnce({
+        ok: error_code === 0, status: error_code ? 400 : 200, json: async () => ({error_code, result_data: true}),
+      });
+      await clickAsync(".key-action");
+      expect(el(".passkeys [role=alert]").textContent).toContain(message);
+      expect(query(".passkeys [role=status]")).toBeNull();
+      expect(el<HTMLButtonElement>(".key-action").disabled).toBe(false);
+    }
+  );
+
+  test("localhost guides production registration to the RP without starting a device prompt", async () => {
+    await signedIn();
+    click(".login");
+    fetch.mockClear();
+    const prompt = jest.spyOn(webauthn, "startRegistration");
+    fetch.mockResolvedValueOnce(response({...registrationOptions, rp: {id: "jungs-auth.dev", name: "Auth Server"}}));
+    await clickAsync(".key-action");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(prompt).not.toHaveBeenCalled();
+    expect(el(".passkeys a").getAttribute("href")).toBe("https://jungs-auth.dev/account");
+  });
+
+  test("passkey management loads on demand and deletes only after confirmation", async () => {
+    await signedIn();
+    click(".login");
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(response([{id: "key_1", name: "Mac", register_time: "2026-12-30T10:00:00"}]))
+      .mockResolvedValueOnce({ok: true, status: 204});
+    await clickAsync(".key-manage");
+    expect(fetch.mock.calls[0][0]).toBe("/api/passkey");
+    expect(fetch.mock.calls[0][1].method).toBe("GET");
+    expect(el("#passkey-list").textContent).toContain("Mac");
+    expect(el("#passkey-list").textContent).toContain("등록일 2026-12-30");
+    jest.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await clickAsync("#passkey-list button");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await clickAsync("#passkey-list button");
+    expect(fetch.mock.calls[1][0]).toBe("/api/passkey/key_1");
+    expect(fetch.mock.calls[1][1].method).toBe("DELETE");
+    for (const [, options] of fetch.mock.calls) expect(options.headers.Authorization).toBe("Bearer example");
+    expect(el("#passkey-list").textContent).toContain("등록한 패스키가 없습니다");
+  });
+
+  test("unavailable management leaves registration usable and failed deletion retains the key", async () => {
+    await signedIn();
+    click(".login");
+    fetch.mockResolvedValueOnce({ok: false, status: 404})
+      .mockResolvedValueOnce(response([{id: 7, name: "iPhone"}]))
+      .mockResolvedValueOnce(response(false));
+    await clickAsync(".key-manage");
+    expect(el(".passkeys [role=alert]").textContent).toContain("관리 서비스");
+    expect(el<HTMLButtonElement>(".key-action").disabled).toBe(false);
+    await clickAsync(".key-manage");
+    jest.spyOn(window, "confirm").mockReturnValue(true);
+    await clickAsync("#passkey-list button");
+    expect(el("#passkey-list").textContent).toContain("iPhone");
+    expect(el(".passkeys [role=alert]").textContent).toContain("실패");
+    await clickAsync(".key-manage");
+    expect(el("#passkey-list").hidden).toBe(true);
+  });
 });

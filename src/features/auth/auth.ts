@@ -1,9 +1,10 @@
+import {authenticatePasskey} from "./passkeys";
 import {prepareStudyDetail} from "../study/studyPages";
 import {apiFetch} from "./apiFetch";
 import {loginDestination, loginRoute, normalizeLocation, routeAt} from "../../app/routes";
 import { useState, useEffect, useRef } from "react";
 
-interface LoginResult {
+export interface LoginResult {
   access_token: string;
   refresh_token?: string;
   member_id: string | number;
@@ -317,8 +318,12 @@ export function useAuth() {
     setError("");
     try { localStorage.setItem("jungs.study.logout", String(Date.now())); } catch {}
   }
+  async function loginWithPasskey() {
+    signIn(await authenticatePasskey());
+    setError("");
+  }
   async function login(user_id: string, user_pw: string) {
-    const data = await post("user/login", { user_id, user_pw });
+    const data: LoginResult = await post("user/login", { user_id, user_pw });
     if (data.role === "ADMIN") {
       const verifyData = await post("email/auth/code", { email: "hjw9504@naver.com" }, { Authorization: "Bearer " + data.access_token });
       setPendingAdmin({ ...data, email_verify_token: verifyData?.email_verify_token });
@@ -438,5 +443,5 @@ export function useAuth() {
     submit: registerSocial,
     cancel: () => setPendingSignup(null),
   };
-  return { login, logout, checking, error, dismissError: () => setError(""), socialSignup, isAdmin: session?.role === "ADMIN", authFetch: session?.client.authFetch, user: session?.user, name: cookie("name"), userId: cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
+  return { login, loginWithPasskey, logout, checking, error, dismissError: () => setError(""), socialSignup, isAdmin: session?.role === "ADMIN", authFetch: session?.client.authFetch, user: session?.user, name: cookie("name"), userId: cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
 }

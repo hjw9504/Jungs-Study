@@ -1,3 +1,4 @@
+import PasskeySettings from "./PasskeySettings";
 import {useEffect} from "react";
 import {
   ArrowRightIcon,
@@ -46,6 +47,7 @@ export default function Account({
           </div>
         </dl>
       </section>
+      {auth.authFetch && <PasskeySettings send={auth.authFetch} />}
       <div className="account-links">
         {["learning", "notes"].map((id) => {
           const tab = tabById(id);

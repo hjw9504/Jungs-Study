@@ -10,6 +10,7 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "@fontsource-variable/jetbrains-mono";
 import "../styles/style.css";
 import "../styles/reader.css";
+import "../features/auth/login.css";
 
 function NotFound() {
   const theme = useTheme();
@@ -79,7 +80,7 @@ export default function App() {
   if (auth.checking || needsLogin || signedInAtLogin) return loading;
   if (!route || route.missing) return <NotFound />;
   if (route === loginRoute) return (
-    <Login browse={browse} login={auth.login} message={auth.error} socialSignup={auth.socialSignup}
+    <Login browse={browse} login={auth.login} loginWithPasskey={auth.loginWithPasskey} message={auth.error} socialSignup={auth.socialSignup}
       needsEmailVerify={auth.needsEmailVerify} verifyAdminCode={auth.verifyAdminCode}
       cancelAdminVerify={auth.cancelAdminVerify} />
   );

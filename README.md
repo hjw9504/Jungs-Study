@@ -9,7 +9,9 @@ npm ci
 npm start
 ```
 
-[localhost:3000](http://localhost:3000)에서 확인하세요. **기본 개발 서버는 운영 API로 요청을 보냅니다.** 로컬 백엔드를 사용하려면 시작 전에 `env/.env.local`을 만드세요.
+[localhost:3000](http://localhost:3000)에서 확인하세요. 개발 서버는 기본적으로 `/api/*` 요청을 `https://jungs-auth.dev/api/*`로 전달합니다. 로컬에서 저장하거나 삭제한 데이터도 운영에 반영됩니다. 운영 패스키는 [운영 사이트의 내 정보](https://jungs-auth.dev/account)에서 등록하세요.
+
+로컬 백엔드를 사용하려면 시작 전에 `env/.env.local`을 만드세요.
 
 ```dotenv
 STUDY_API_TARGET=http://localhost:8080

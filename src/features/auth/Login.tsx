@@ -1,7 +1,10 @@
+import {ArrowRightIcon, FingerPrintIcon} from "@heroicons/react/24/outline";
+import LoginPreview from "./LoginPreview";
+import {PasskeyOriginError, supportsPasskeys} from "./passkeys";
 import Recovery from "./Recovery";
 import Register from "./Register";
 import {useEffect, useState} from "react";
-import {providers, startSocial} from "./auth";
+import {providers, startSocial, studyUrl} from "./auth";
 import ThemeToggle, {useTheme} from "../../components/ThemeToggle";
 
 import type {Auth} from "./auth";
@@ -16,6 +19,7 @@ const providerIcons: Record<string, string> = {
 type LoginProps = Pick<
   Auth,
   | "login"
+  | "loginWithPasskey"
   | "socialSignup"
   | "needsEmailVerify"
   | "verifyAdminCode"
@@ -25,6 +29,7 @@ type LoginProps = Pick<
 export default function Login({
   browse,
   login,
+  loginWithPasskey,
   message,
   socialSignup,
   needsEmailVerify,
@@ -32,9 +37,10 @@ export default function Login({
   cancelAdminVerify,
 }: LoginProps) {
   const theme = useTheme();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<React.ReactNode>("");
   const [busy, setBusy] = useState(false);
 
+  const [usingPasskey, setUsingPasskey] = useState(false);
   const [screen, setScreen] = useState(window.location.hash);
   const [recovered, setRecovered] = useState(false);
   const [registeredId, setRegisteredId] = useState("");
@@ -82,6 +88,25 @@ export default function Login({
           ? err.message
           : String(err)
       );
+      setBusy(false);
+    }
+  }
+
+  async function handlePasskeyLogin() {
+    setRegisteredId("");
+    setError("");
+    setBusy(true);
+    setUsingPasskey(true);
+    try {
+      await loginWithPasskey();
+    } catch (err) {
+      if (err instanceof PasskeyOriginError) {
+        setError(<>{err.message} <a href={new URL("/login", studyUrl).href}>운영 로그인 화면 열기 ↗</a></>);
+      } else {
+        setError(err instanceof Error ? err.message : "패스키 로그인에 실패했습니다.");
+      }
+    } finally {
+      setUsingPasskey(false);
       setBusy(false);
     }
   }
@@ -172,76 +197,88 @@ export default function Login({
   }
 
   return (
-    <main className="signin">
-      <ThemeToggle {...theme} />
-      <section aria-label="로그인">
+    <main className="signin login-page">
+      <div className="login-bar">
         <h1>
           <img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />
           Jungs Tech
         </h1>
-        <p>백엔드 개발 노트와 기술면접 백과</p>
-        <form key="credentials" onSubmit={submit}>
-          {registeredId && (
-            <small className="auth-success" role="status">
-              {recovered
-                ? "비밀번호가 변경되었습니다. 새 비밀번호로 로그인해 주세요."
-                : "회원가입이 완료되었습니다. 로그인해 주세요."}
-            </small>
-          )}
-          <label>
-            아이디
-            <input
-              required
-              name="id"
-              autoComplete="username"
-              defaultValue={registeredId}
-            />
-          </label>
-          <label>
-            비밀번호
-            <input
-              required
-              type="password"
-              name="password"
-              autoComplete="current-password"
-            />
-          </label>
-          {!registeredId && (error || message) && (
-            <p role="alert">{error || message}</p>
-          )}
-          <button className="primary" disabled={busy}>
-            {busy ? "로그인 중…" : "로그인"}
-          </button>
-        </form>
-        <div className="divider">간편 로그인</div>
-        <div className="providers">
-          {Object.entries(providers).map(([key, name]) => (
-            <button
-              key={key}
-              className={key}
-              aria-label={`${name}로 로그인`}
-              title={`${name}로 로그인`}
-              disabled={busy}
-              onClick={() => window.location.assign(startSocial(key))}
-            >
-              <img
-                src={process.env.PUBLIC_URL + "/images/providers/" + providerIcons[key]}
-                alt=""
-                width="48"
-                height="48"
+        <ThemeToggle {...theme} />
+      </div>
+      <div className="login-layout">
+        <LoginPreview />
+        <section aria-label="로그인">
+          <h2>로그인</h2>
+          <p>학습 기록과 북마크를 이어서 확인하세요.</p>
+          <form key="credentials" onSubmit={submit}>
+            {registeredId && (
+              <small className="auth-success" role="status">
+                {recovered
+                  ? "비밀번호가 변경되었습니다. 새 비밀번호로 로그인해 주세요."
+                  : "회원가입이 완료되었습니다. 로그인해 주세요."}
+              </small>
+            )}
+            <label>
+              아이디
+              <input
+                required
+                name="id"
+                autoComplete="username"
+                defaultValue={registeredId}
               />
+            </label>
+            <label>
+              비밀번호
+              <input
+                required
+                type="password"
+                name="password"
+                autoComplete="current-password"
+              />
+            </label>
+            {!registeredId && (error || message) && (
+              <p role="alert">{error || message}</p>
+            )}
+            <button className="primary" disabled={busy}>
+              {busy && !usingPasskey ? "로그인 중…" : "로그인"}
             </button>
-          ))}
-        </div>
-        <div className="auth-switch">
-          <a href="#register">회원가입</a>
-          <span aria-hidden="true">·</span>
-          <a href="#recover">비밀번호 찾기</a>
-        </div>
-        <button className="browse-link" onClick={browse}>
-          로그인 없이 둘러보기
-        </button>
-      </section>
+          </form>
+          {supportsPasskeys() && (
+            <button type="button" className="passkey-login" disabled={busy} onClick={handlePasskeyLogin}>
+              <FingerPrintIcon aria-hidden="true" />
+              {usingPasskey ? "패스키 확인 중…" : "패스키로 로그인"}
+            </button>
+          )}
+          <div className="divider">간편 로그인</div>
+          <div className="providers">
+            {Object.entries(providers).map(([key, name]) => (
+              <button
+                key={key}
+                className={key}
+                aria-label={`${name}로 로그인`}
+                title={`${name}로 로그인`}
+                disabled={busy}
+                onClick={() => window.location.assign(startSocial(key))}
+              >
+                <img
+                  src={process.env.PUBLIC_URL + "/images/providers/" + providerIcons[key]}
+                  alt=""
+                  width="48"
+                  height="48"
+                />
+              </button>
+            ))}
+          </div>
+          <div className="auth-switch">
+            <a href="#register">회원가입</a>
+            <span aria-hidden="true">·</span>
+            <a href="#recover">비밀번호 찾기</a>
+          </div>
+          <button className="browse-link" onClick={browse}>
+            로그인 없이 둘러보기 <ArrowRightIcon aria-hidden="true" />
+          </button>
+        </section>
+      </div>
     </main>
   );
 }

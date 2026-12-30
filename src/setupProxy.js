@@ -8,12 +8,15 @@ const isRoute = path => routes.has(path) || /^\/code\/[a-z0-9-]+$/.test(path) ||
   /^\/(interview|glossary|memo)\/part\/[a-z0-9-]+$/.test(path);
 
 module.exports = (app) => {
+  const production = "https://jungs-auth.dev";
+  const target = (process.env.STUDY_API_TARGET || production).replace(/\/+$/, "");
   app.use(
     "/api",
     createProxyMiddleware({
-      target: process.env.STUDY_API_TARGET || "https://jungs-auth.dev/api",
+      target,
       changeOrigin: true,
-      pathRewrite: { "^/api": "" },
+      // Production serves /api directly. Custom backend URLs provide their own base path.
+      ...(target !== production && { pathRewrite: { "^/api": "" } }),
     })
   );
 
