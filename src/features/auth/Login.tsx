@@ -1,3 +1,4 @@
+import AdminVerification from "./AdminVerification";
 import {ArrowRightIcon, FingerPrintIcon} from "@heroicons/react/24/outline";
 import LoginPreview from "./LoginPreview";
 import {PasskeyOriginError, supportsPasskeys} from "./passkeys";
@@ -23,6 +24,7 @@ type LoginProps = Pick<
   | "socialSignup"
   | "needsEmailVerify"
   | "verifyAdminCode"
+  | "resendAdminCode"
   | "cancelAdminVerify"
 > & {browse: () => void; message: string};
 
@@ -34,6 +36,7 @@ export default function Login({
   socialSignup,
   needsEmailVerify,
   verifyAdminCode,
+  resendAdminCode,
   cancelAdminVerify,
 }: LoginProps) {
   const theme = useTheme();
@@ -111,69 +114,11 @@ export default function Login({
     }
   }
 
-  async function submitVerify(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setBusy(true);
-    const fields = new FormData(e.currentTarget);
-    try {
-      await verifyAdminCode(String(fields.get("code") ?? "").trim());
-    } catch (err) {
-      setError(
-        err instanceof TypeError || err instanceof SyntaxError
-          ? "인증 서버 연결을 확인해 주세요."
-          : err instanceof Error
-          ? err.message
-          : String(err)
-      );
-      setBusy(false);
-    }
-  }
-
-  function handleCancel() {
-    setError("");
-    setBusy(false);
-    cancelAdminVerify();
-  }
-
   if (needsEmailVerify) {
     return (
-      <main className="signin">
+      <main className="signin admin-verify">
         <ThemeToggle {...theme} />
-        <section aria-label="이메일 인증">
-          <h1>
-            <img src={process.env.PUBLIC_URL + "/favicon.svg"} alt="" />
-            Jungs Tech
-          </h1>
-          <p>관리자 2차 인증</p>
-          <form key="email-verification" onSubmit={submitVerify}>
-            <p
-              style={{
-                fontSize: "0.9rem",
-                color: "var(--text-secondary, #888)",
-                marginBottom: "0.5rem",
-              }}
-            >
-              hjw9504@naver.com으로 인증 코드를 발송했습니다.
-            </p>
-            <label>
-              인증 코드
-              <input
-                required
-                name="code"
-                autoComplete="one-time-code"
-                placeholder="인증 코드 입력"
-                autoFocus
-              />
-            </label>
-            {(error || message) && <p role="alert">{error || message}</p>}
-            <button className="primary" disabled={busy}>
-              {busy ? "확인 중…" : "인증 확인"}
-            </button>
-            <button type="button" disabled={busy} onClick={handleCancel}>
-              취소
-            </button>
-          </form>
-        </section>
+        <AdminVerification resend={resendAdminCode} verify={verifyAdminCode} cancel={cancelAdminVerify} />
       </main>
     );
   }

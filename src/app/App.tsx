@@ -82,7 +82,7 @@ export default function App() {
   if (route === loginRoute) return (
     <Login browse={browse} login={auth.login} loginWithPasskey={auth.loginWithPasskey} message={auth.error} socialSignup={auth.socialSignup}
       needsEmailVerify={auth.needsEmailVerify} verifyAdminCode={auth.verifyAdminCode}
-      cancelAdminVerify={auth.cancelAdminVerify} />
+      resendAdminCode={auth.resendAdminCode} cancelAdminVerify={auth.cancelAdminVerify} />
   );
   return <Study key={auth.user} auth={auth} openLogin={openLogin} />;
 }

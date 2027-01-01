@@ -11,7 +11,12 @@ export interface LoginResult {
   role?: string;
   user_id?: string;
   name?: string;
-  email_verify_token?: string;
+}
+
+interface AdminChallenge {
+  resendEmail?: string;
+  user_id: string;
+  email_verify_token: string;
 }
 
 interface LoginSession {
@@ -60,6 +65,7 @@ const postErrors: Record<string, string> = {
   "user/idp/register": "간편 회원가입에 실패했습니다. 입력 정보를 확인하거나 간편 로그인을 다시 시작해 주세요.",
   "user/register": "회원가입에 실패했습니다. 입력한 정보를 확인해 주세요.",
   "user/login": "아이디와 비밀번호를 확인해 주세요.",
+  "user/login/verify": "인증 코드가 올바르지 않거나 만료되었습니다.",
   "email/auth/code": "인증 코드 발송에 실패했습니다. 다시 시도해 주세요.",
   "email/verify/code": "인증 코드가 올바르지 않습니다.",
 };
@@ -69,6 +75,8 @@ async function post(path: string, data: object, headers: Record<string, string> 
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(data),
   });
+  if (path === "user/login/verify" && response.status === 400)
+    throw Error(postErrors[path]);
   if (!response.ok && response.status !== 401 && response.status !== 403)
     throw Error("인증 서버에 연결할 수 없습니다. 다시 시도해 주세요.");
   if (response.ok) {
@@ -94,9 +102,9 @@ export async function checkUserId(id: string) {
   if (await userIdExists(id)) throw Error("이미 사용 중인 아이디입니다.");
 }
 
-export async function sendSignupCode(email: string) {
+export async function sendEmailCode(email: string) {
   const data = await post("email/auth/code", { email });
-  if (!data?.email_verify_token) throw Error(postErrors["email/auth/code"]);
+  if (typeof data?.email_verify_token !== "string" || !data.email_verify_token.trim()) throw Error(postErrors["email/auth/code"]);
   return data.email_verify_token;
 }
 
@@ -279,7 +287,7 @@ export function useAuth() {
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
-  const [pendingAdmin, setPendingAdmin] = useState<LoginResult | null>(null);
+  const [pendingAdmin, setPendingAdmin] = useState<AdminChallenge | null>(null);
   const [pendingSignup, setPendingSignup] = useState<{body: {state: string; idpType: string}; expires: number} | null>(null);
 
   function signIn(data: LoginResult) {
@@ -323,20 +331,38 @@ export function useAuth() {
     setError("");
   }
   async function login(user_id: string, user_pw: string) {
-    const data: LoginResult = await post("user/login", { user_id, user_pw });
-    if (data.role === "ADMIN") {
-      const verifyData = await post("email/auth/code", { email: "hjw9504@naver.com" }, { Authorization: "Bearer " + data.access_token });
-      setPendingAdmin({ ...data, email_verify_token: verifyData?.email_verify_token });
+    const data = await post("user/login", { user_id, user_pw });
+    if (data?.role === "ADMIN") {
+      // Some servers already send the code and return its token with the login response.
+      const email = typeof data.email === "string" ? data.email.trim() : "";
+      const resendEmail = /^[^\s@,;]+@[^\s@,;]+$/.test(email) ? email : undefined;
+      let {email_verify_token} = data;
+      if (typeof email_verify_token !== "string" || !email_verify_token.trim()) {
+        if (!resendEmail) throw Error("관리자 이메일 인증 정보를 받지 못했습니다. 다시 로그인해 주세요.");
+        email_verify_token = await sendEmailCode(resendEmail);
+      }
+      setPendingAdmin({ user_id: data.user_id ?? user_id, email_verify_token, resendEmail });
       setError("");
       return;
     }
     signIn(data);
     setError("");
   }
+  async function resendAdminCode() {
+    if (!pendingAdmin?.resendEmail) throw Error("다시 로그인해 주세요.");
+    const email_verify_token = await sendEmailCode(pendingAdmin.resendEmail);
+    setPendingAdmin(current => current === pendingAdmin
+      ? { user_id: pendingAdmin.user_id, email_verify_token }
+      : current);
+  }
   async function verifyAdminCode(code: string) {
     if (!pendingAdmin) throw Error("인증 요청이 없습니다.");
-    await post("email/verify/code", { email: "hjw9504@naver.com", email_verify_token: pendingAdmin.email_verify_token, auth_code: code }, { Authorization: "Bearer " + pendingAdmin.access_token });
-    signIn(pendingAdmin);
+    if (!/^\d{5}$/.test(code)) throw Error("숫자 5자리를 입력해 주세요.");
+    const {user_id, email_verify_token} = pendingAdmin;
+    const verified: LoginResult = await post("user/login/verify", { user_id, email_verify_token, auth_code: code });
+    if (verified?.role !== "ADMIN" || !verified.access_token)
+      throw Error("로그인 정보를 확인할 수 없습니다. 다시 로그인해 주세요.");
+    signIn(verified);
     setPendingAdmin(null);
     setError("");
   }
@@ -443,5 +469,5 @@ export function useAuth() {
     submit: registerSocial,
     cancel: () => setPendingSignup(null),
   };
-  return { login, loginWithPasskey, logout, checking, error, dismissError: () => setError(""), socialSignup, isAdmin: session?.role === "ADMIN", authFetch: session?.client.authFetch, user: session?.user, name: cookie("name"), userId: cookie("userId"), needsEmailVerify: !!pendingAdmin, verifyAdminCode, cancelAdminVerify };
+  return { login, loginWithPasskey, logout, checking, error, dismissError: () => setError(""), socialSignup, isAdmin: session?.role === "ADMIN", authFetch: session?.client.authFetch, user: session?.user, name: cookie("name"), userId: cookie("userId"), needsEmailVerify: !!pendingAdmin, resendAdminCode: pendingAdmin?.resendEmail ? resendAdminCode : undefined, verifyAdminCode, cancelAdminVerify };
 }

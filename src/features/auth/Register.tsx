@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {checkUserId, register, sendSignupCode, verifySignupCode} from "./auth";
+import {checkUserId, register, sendEmailCode, verifySignupCode} from "./auth";
 import {registrationTerms} from "./terms";
 import "./register.css";
 
@@ -122,7 +122,7 @@ function AccountForm({complete}: {complete: (id: string) => void}) {
     run("send", async () => {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
         throw Error("올바른 이메일 주소를 입력해 주세요.");
-      const nextToken = await sendSignupCode(email.trim());
+      const nextToken = await sendEmailCode(email.trim());
       setToken(nextToken);
       setCode("");
     });

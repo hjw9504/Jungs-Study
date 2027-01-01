@@ -638,8 +638,7 @@ test('legacy job preserves resume link across failed and successful uploads', as
 test("email verification never reuses the login password or a cancelled code", async () => {
   await mountLogin();
   for (let attempt = 0; attempt < 2; attempt++) {
-    fetch.mockResolvedValueOnce(response({access_token: "example", member_id: 22, role: "ADMIN"}))
-      .mockResolvedValueOnce(response({email_verify_token: "challenge"}));
+    fetch.mockResolvedValueOnce(response({member_id: 22, role: "ADMIN", email_verify_token: "challenge"}));
     const password = el<HTMLInputElement>("[name=password]");
     expect(password.value).toBe("");
     input("[name=id]", "study");
@@ -650,16 +649,16 @@ test("email verification never reuses the login password or a cancelled code", a
     expect(code).not.toBe(password);
     expect(code.autocomplete).toBe("one-time-code");
     expect(query('form input[type="password"]')).toBeNull();
-    input("[name=code]", "123456");
+    input("[name=code]", "01234");
     click('form button[type="button"]');
   }
 });
 
 test.each(["ADMIN", "USER", "admin", undefined])("writing and career menus after login with role %s", async role => {
-  fetch.mockResolvedValueOnce(response({ access_token: "example", member_id: 22, role }));
+  const session = {access_token: "example", refresh_token: "renew", member_id: 22, role};
+  fetch.mockResolvedValueOnce(response(role === "ADMIN" ? {member_id: 22, role, email_verify_token: "challenge"} : session));
   if (role === "ADMIN") {
-    fetch.mockResolvedValueOnce(response({ email_verify_token: "challenge" }));
-    fetch.mockResolvedValueOnce(response(true));
+    fetch.mockResolvedValueOnce(response(session));
   }
   await mountLogin();
   input("[name=id]", "study");
@@ -667,11 +666,20 @@ test.each(["ADMIN", "USER", "admin", undefined])("writing and career menus after
   await act(async () => { Simulate.submit(el("form")); });
   if (role === "ADMIN") {
     expect(query("nav")).toBeNull();
-    input("[name=code]", "123456");
+    expect(document.cookie).not.toContain("accessToken=");
+    expect(document.cookie).not.toContain("refreshToken=");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    input("[name=code]", "01234");
     await act(async () => { Simulate.submit(el("form")); });
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([
-      "/api/user/login", "/api/email/auth/code", "/api/email/verify/code",
+      "/api/user/login", "/api/user/login/verify",
     ]);
+    expect(fetch.mock.calls[1][1].headers.Authorization).toBeUndefined();
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      user_id: "study", email_verify_token: "challenge", auth_code: "01234",
+    });
+    expect(document.cookie).toContain("accessToken=example");
+    expect(document.cookie).toContain("refreshToken=renew");
   }
   click('nav a[href="/interview"]');
   expect(el(".heading").textContent?.includes("글쓰기")).toBe(role === "ADMIN");
@@ -679,7 +687,99 @@ test.each(["ADMIN", "USER", "admin", undefined])("writing and career menus after
     expect(el("nav").textContent?.includes(title)).toBe(role === "ADMIN");
   }
   expect(el("nav").textContent).toContain("내 메모");
-  expect(fetch).toHaveBeenCalledTimes(role === "ADMIN" ? 3 : 1);
+  expect(fetch).toHaveBeenCalledTimes(role === "ADMIN" ? 2 : 1);
+});
+
+test.each(["first@example.com", "second@example.org"])("admin code goes only to the returned email %s", async email => {
+  await mountLogin();
+  const admin = {member_id: "00000000-0000-4000-8000-000000000001", user_id: "adminUser", name: "Admin", email, role: "ADMIN"};
+  fetch.mockResolvedValueOnce(response(admin))
+    .mockResolvedValueOnce(response({email_verify_token: "mail-token"}))
+    .mockResolvedValueOnce(response({...admin, access_token: "verified"}));
+  input("[name=id]", "ADMINUSER");
+  input("[name=password]", "password");
+  await act(async () => { Simulate.submit(el("form")); });
+  expect(fetch.mock.calls[1][1].headers.Authorization).toBeUndefined();
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({email});
+  expect(document.cookie).not.toContain("accessToken=");
+  input("[name=code]", "01234");
+  await act(async () => { Simulate.submit(el("form")); });
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+    "/api/user/login", "/api/email/auth/code", "/api/user/login/verify",
+  ]);
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({
+    user_id: admin.user_id, email_verify_token: "mail-token", auth_code: "01234",
+  });
+  expect(document.cookie).toContain("accessToken=verified");
+});
+
+test("admin resend uses only this login email once and replaces the verification token", async () => {
+  await mountLogin();
+  const email = "current-admin@example.org";
+  fetch.mockResolvedValueOnce(response({role: "ADMIN", user_id: "admin", email}))
+    .mockResolvedValueOnce(response({email_verify_token: "initial"}))
+    .mockResolvedValueOnce(response({email_verify_token: "replacement"}))
+    .mockResolvedValueOnce(response({member_id: 22, role: "ADMIN", access_token: "verified"}));
+  input("[name=id]", "admin");
+  input("[name=password]", "password");
+  await act(async () => { Simulate.submit(el("form")); });
+  input("[name=code]", "12345");
+  await clickAsync(".admin-resend");
+  expect(query(".admin-resend")).toBeNull();
+  expect(el<HTMLInputElement>("[name=code]").value).toBe("");
+  input("[name=code]", "09876");
+  await act(async () => { Simulate.submit(el("form")); });
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+    "/api/user/login", "/api/email/auth/code", "/api/email/auth/code", "/api/user/login/verify",
+  ]);
+  for (const [, options] of fetch.mock.calls.slice(1, 3))
+    expect(JSON.parse(options.body)).toEqual({email});
+  expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({
+    user_id: "admin", email_verify_token: "replacement", auth_code: "09876",
+  });
+});
+
+test("admin code accepts five digits, paste and retries without requesting a new email", async () => {
+  await mountLogin();
+  const admin = {
+    member_id: "00000000-0000-4000-8000-000000000001",
+    user_id: "adminUser", name: "Admin", role: "ADMIN",
+  };
+  fetch.mockResolvedValueOnce(response({...admin, email: "admin@example.com", email_verify_token: "challenge"}))
+    .mockResolvedValueOnce({ok: false, status: 400, json: async () => ({error_code: 206})})
+    .mockResolvedValueOnce(response({...admin, access_token: "verified"}));
+  input("[name=id]", "ADMINUSER");
+  input("[name=password]", "password");
+  await act(async () => { Simulate.submit(el("form")); });
+  input("[name=code]", "0a12");
+  expect(el<HTMLInputElement>("[name=code]").value).toBe("012");
+  expect(el<HTMLButtonElement>("form .primary").disabled).toBe(true);
+  await act(async () => { Simulate.submit(el("form")); });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  act(() => { Simulate.paste(el("[name=code]"), {clipboardData: {getData: () => "01 234"} as unknown as DataTransfer}); });
+  expect(el(".admin-digits").textContent).toBe("01234");
+  await act(async () => { Simulate.submit(el("form")); });
+  expect(el('[role="alert"]').textContent).toContain("만료");
+  expect(document.cookie).not.toContain("accessToken=");
+  input("[name=code]", "54321");
+  await act(async () => { Simulate.submit(el("form")); });
+  expect(fetch.mock.calls.slice(1).map(([path]) => path)).toEqual(["/api/user/login/verify", "/api/user/login/verify"]);
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({
+    user_id: admin.user_id, email_verify_token: "challenge", auth_code: "54321",
+  });
+  expect(document.cookie).toContain("accessToken=verified");
+});
+
+test.each([undefined, null, "  "])("missing admin challenge (%s) never triggers another email", async token => {
+  await mountLogin();
+  fetch.mockResolvedValueOnce(response({user_id: "otherAdmin", role: "ADMIN", email_verify_token: token}));
+  input("[name=id]", "otherAdmin");
+  input("[name=password]", "password");
+  await act(async () => { Simulate.submit(el("form")); });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(el('[role="alert"]').textContent).toContain("인증 정보를 받지 못했습니다");
+  expect(query("[name=code]")).toBeNull();
+  expect(document.cookie).not.toContain("accessToken=");
 });
 
 test("refresh losing ADMIN closes the active career screen", async () => {

@@ -139,3 +139,68 @@
   .login-layout section > p { display: none; }
   .login-layout section h2 { margin-bottom: 8px; }
 }
+
+.signin.admin-verify {
+  background: radial-gradient(ellipse at 50% 38%, #48c7b31c, transparent 65%), var(--page);
+}
+.admin-verify section {
+  width: min(432px, 100%);
+  padding: 30px clamp(16px, 5vw, 36px) 20px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: 0 22px 60px -32px #132c4945;
+  text-align: center;
+}
+.admin-brand, .admin-verify h1 { display: flex; justify-content: center; align-items: center; }
+.admin-brand { gap: 8px; font-weight: 750; color: var(--heading); }
+.admin-brand img { width: 24px; height: 24px; }
+.admin-envelope {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  margin: 28px auto 16px;
+  border-radius: 20px;
+  color: var(--success);
+  background: #47cdb722;
+}
+.admin-envelope svg { width: 32px; height: 32px; }
+.admin-verify section > p { font-size: var(--ui); margin-bottom: 24px; }
+.admin-verify strong { color: var(--heading); }
+.admin-verify form { gap: 12px; }
+.admin-digits {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(6px, 2vw, 12px);
+  margin-bottom: 10px;
+}
+.admin-digits input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: text;
+  font-size: 16px;
+}
+.admin-digits span {
+  display: grid;
+  place-items: center;
+  height: clamp(54px, 16vw, 70px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--heading);
+  font: 650 1.7rem "JetBrains Mono Variable", monospace;
+}
+.admin-digits span:not(:empty) { background: var(--active); }
+.admin-digits:focus-within .current {
+  border-color: var(--success);
+  outline: 3px solid #47cdb735;
+  background: var(--field);
+}
+.admin-verify button[type="button"] { color: var(--muted); font-size: var(--ui); }
+.admin-verify button[type="button"]:hover { color: var(--blue); }
+.admin-verify button.admin-resend { color: var(--blue); font-weight: 650; }
+.admin-verify [role="status"] { color: var(--success); font-size: var(--caption); }
