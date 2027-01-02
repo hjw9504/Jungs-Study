@@ -27,11 +27,13 @@
 2. `/api/oauth/callback/`을 처리하는 기존 `location`의 `proxy_pass` 바로 뒤에 `include /etc/nginx/study-oauth.conf;`를 추가합니다.
 3. 새 규칙을 기존 `proxy_redirect` 규칙 앞에 두고 중복된 `default`를 제거합니다. 기존 설정이 `off`이거나 `proxy_pass`에 변수를 쓰면 새 파일의 `proxy_redirect default;`와 기존 `off` 설정을 모두 제거합니다.
 
-앱은 `/api/oauth/{provider}`로 인증을 시작합니다. Nginx는 `studyOAuth` 쿠키를 확인해 Spring 응답의 `/idp/result` 주소에 `&redirect=/`를 추가합니다. 브라우저가 이 주소를 요청하면 공부 앱은 `/`로 돌아와 로그인 시작 시의 탭 경로를 복원하고 다른 요청은 기존 React 앱의 `index.html`로 연결됩니다.
+앱은 `/api/oauth/{provider}`로 인증을 시작합니다. Nginx는 `studyOAuth` 쿠키 값이 `kakao`, `github`, `google` 중 하나이면 Spring 응답의 `/idp/result` 주소에 `&redirect=/`를 추가합니다. 브라우저가 이 주소를 요청하면 공부 앱은 `/`로 돌아와 로그인 시작 시의 탭 경로를 복원합니다. 쿠키가 없거나 목록에 없는 값이면 기존 React 앱의 `index.html`로 연결됩니다. 제공업체를 추가할 때는 두 설정 파일의 허용 목록을 함께 업데이트하세요.
 
 인증 서버에서 제공업체별 OAuth `state` 검증을 유지하세요. 앱은 `/api/oauth/check/idp/register`로 연결 여부를 확인한 뒤 기존 계정은 `/api/user/idp/login`으로 로그인합니다. 미가입 계정은 약관 동의 후 사용자가 가입을 제출하면 `/api/user/idp/register`를 호출하고 성공 시 로그인합니다.
 
 ## 3. 설정 적용과 확인
+
+앱 배포 스크립트는 정적 파일만 교체합니다. 소셜 로그인 복귀 규칙을 바꿨다면 운영 서버에서 실제로 사용하는 Nginx 설정에도 변경을 반영하세요.
 
 서버에서 설정을 검사하고 다시 불러옵니다.
 
@@ -39,7 +41,10 @@
 sudo nginx -t && sudo systemctl reload nginx
 curl -I https://jungs-auth.dev/learning
 curl -i https://jungs-auth.dev/static/js/0.test.chunk.js
+curl -sSI --cookie 'studyOAuth=github' 'https://jungs-auth.dev/idp/result?idp_type=github'
 ```
+
+마지막 요청은 서버의 첫 번째 리다이렉트만 확인합니다. 위 설정 예시를 적용하면 `Location`은 `https://jungs-auth.dev/#idp_type=github`입니다. GitHub와 구글 모두 공부 앱으로 직접 복귀해야 합니다. `/sns/idp/result`로 이동하면 운영 서버에서 구글 요청을 처리하는 규칙에 `github`도 포함되어 있는지 확인하세요.
 
 쿠키 없이 `/learning`에 요청하면 앱 진입 파일이 반환되고 브라우저에서는 로그인 화면이 열립니다. 별도 JS 파일 요청에는 **401 또는 403**이 반환되는지 확인하세요.
 

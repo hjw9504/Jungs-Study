@@ -40,7 +40,7 @@ const fields: Record<string, keyof LoginResult> = {
   accessToken: "access_token", refreshToken: "refresh_token",
   memberId: "member_id", name: "name", userId: "user_id", role: "role",
 };
-export const providers: Record<string, string> = { kakao: "카카오", naver: "네이버", google: "구글" };
+export const providers: Record<string, string> = { kakao: "카카오", github: "GitHub", google: "구글" };
 const pending = "jungs.study.oauth";
 const expired = "로그인이 만료되었습니다. 다시 로그인해 주세요.";
 function cookie(key: string) {

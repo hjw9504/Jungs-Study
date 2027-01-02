@@ -287,10 +287,11 @@ test("login offers social providers and registration", async () => {
   const buttons = Array.from(document.querySelectorAll(".providers button"));
   expect(buttons[0].textContent).toBe("");
   expect(buttons.map(button => button.getAttribute("aria-label")))
-    .toEqual(["카카오로 로그인", "네이버로 로그인", "구글로 로그인"]);
+    .toEqual(["카카오로 로그인", "GitHub로 로그인", "구글로 로그인"]);
   expect(buttons.map(button => button.querySelector('img[alt=""]')?.getAttribute("src")))
-    .toEqual(["/images/providers/kakao.svg", "/images/providers/naver.png", "/images/providers/google.png"]
+    .toEqual(["/images/providers/kakao.svg", "/images/providers/github.svg", "/images/providers/google.png"]
       .map(path => process.env.PUBLIC_URL + path));
+  expect(() => startSocial("naver")).toThrow("지원하지 않는 로그인 방식");
   expect(el('.auth-switch a').textContent).toBe("회원가입");
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -321,7 +322,7 @@ test("expired session hides the dashboard", async () => {
   expect(el("form")).toBeTruthy();
 });
 
-test.each(["kakao", "naver", "google"].flatMap(provider =>
+test.each(["kakao", "github", "google"].flatMap(provider =>
   ["USER", "ADMIN"].map(role => ({provider, role}))
 ))("linked $provider login as $role", async ({provider, role}) => {
   const app = "https://jungs-auth.dev/";
@@ -334,6 +335,7 @@ test.each(["kakao", "naver", "google"].flatMap(provider =>
   expect(saved).toMatchObject({ provider, redirect: "/" });
   expect(saved.expires).toBeGreaterThan(Date.now());
   expect(url).toContain("/oauth/" + provider + "?redirectUri=");
+  expect(document.cookie).toContain("studyOAuth=" + provider);
   window.history.replaceState(null, "", "/#state=test&idp_type=" + provider + "&redirect=/");
   fetch.mockResolvedValueOnce(response({idp_type: provider, idp_user_id: "123"}))
     .mockResolvedValueOnce(response(true))
@@ -366,7 +368,7 @@ function fillSocialProfile() {
   input("[name=email]", "test@example.com");
 }
 
-test.each(["kakao", "naver", "google"])("new %s account joins after consent and logs in", async provider => {
+test.each(["kakao", "github", "google"])("new %s account joins after consent and logs in", async provider => {
   await beginSocialSignup(provider);
   expect(window.location.search + window.location.hash).toBe("");
   expect(el<HTMLButtonElement>(".agreements .primary").disabled).toBe(true);
@@ -400,7 +402,7 @@ test("cancelling a pending social signup returns to login without registering", 
 });
 
 test("failed social signup keeps the profile, failed automatic login prevents resubmission", async () => {
-  await beginSocialSignup("naver");
+  await beginSocialSignup("github");
   fillSocialProfile();
   fetch.mockResolvedValueOnce({ok: true, json: async () => ({error_code: 1})});
   await clickAsync(".signup .primary");

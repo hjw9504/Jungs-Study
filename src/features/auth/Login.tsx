@@ -13,7 +13,7 @@ import React from "react";
 
 const providerIcons: Record<string, string> = {
   kakao: "kakao.svg",
-  naver: "naver.png",
+  github: "github.svg",
   google: "google.png",
 };
 
